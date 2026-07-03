@@ -5,6 +5,7 @@ export type UserRole = 'SHIPPER' | 'WAREHOUSE' | 'DISPATCHER' | 'DRIVER' | 'ADMI
 export type CommandStatus = 'SENT' | 'RECEIVED' | 'EXECUTED' | 'REJECTED' | 'FAILED'
 
 export interface Vehicle {
+  id?: number
   plate: string
   image?: string
   driver: string
@@ -29,9 +30,12 @@ export interface Cargo {
   origin: string
   destination: string
   progress: number
-  status: 'CREATED' | 'LOADED' | 'IN_TRANSIT' | 'DELIVERED'
+  status: 'CREATED' | 'LOADED' | 'IN_TRANSIT' | 'DELIVERED' | 'CANCELLED'
+  vehicleId?: number
   vehiclePlate?: string
   eta: string
+  distanceRemaining?: number
+  remainingMinutes?: number
   received?: boolean
   weight?: number
   originLat?: number

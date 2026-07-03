@@ -1,7 +1,7 @@
 export type UserRole = 'SHIPPER' | 'WAREHOUSE' | 'DISPATCHER' | 'DRIVER' | 'ADMIN'
 export type VehicleApiStatus = 'MOVING' | 'STOPPED' | 'OFFLINE'
 export type DeviceStatus = 'ONLINE' | 'OFFLINE'
-export type CargoStatus = 'CREATED' | 'LOADED' | 'IN_TRANSIT' | 'DELIVERED'
+export type CargoStatus = 'CREATED' | 'LOADED' | 'IN_TRANSIT' | 'DELIVERED' | 'CANCELLED'
 export type AlertSeverity = 'CRITICAL' | 'WARNING' | 'INFO'
 export type AlertStatus = 'PENDING' | 'ACKNOWLEDGED' | 'RESOLVED'
 export type CommandStatus = 'SENT' | 'RECEIVED' | 'EXECUTED' | 'REJECTED' | 'FAILED'
@@ -75,6 +75,7 @@ export interface VehicleListQuery extends PageQuery {
 }
 
 export interface VehicleDto {
+  id: number
   plate: string
   vinTopic: string
   vehicleType: string
@@ -100,13 +101,30 @@ export interface CreateVehicleRequest {
   deviceImei: string
 }
 
-export type UpdateVehicleRequest = Omit<CreateVehicleRequest, 'plate'>
+export interface UpdateVehicleRequest extends CreateVehicleRequest {
+  status?: VehicleApiStatus
+  deviceStatus?: DeviceStatus
+}
+
+export interface ActiveVehicleCargo {
+  cargoId: string
+  cargoType: string
+  weight: number
+  status: CargoStatus
+  originName: string
+  destinationName: string
+  boundAt: string
+}
 
 export interface ActiveVehicleTask {
+  vehicleId: number
   plate: string
-  hasActiveTask: boolean
-  cargoId?: string
-  cargoStatus?: CargoStatus
+  vinTopic: string
+  driverName: string
+  driverPhone: string
+  status: VehicleApiStatus
+  deviceStatus: DeviceStatus
+  cargos: ActiveVehicleCargo[]
 }
 
 export interface LocationDto extends GeoPoint {
@@ -130,6 +148,7 @@ export interface CargoDto {
   cargoId: string
   cargoType: string
   weight: number
+  vehicleId?: number
   vehiclePlate?: string
   driverName?: string
   driverPhone?: string
@@ -137,36 +156,51 @@ export interface CargoDto {
   origin: LocationDto
   destination: LocationDto
   loadedAt?: string
+  deliveredAt?: string
+  createdAt?: string
+  updatedAt?: string
   eta?: string
-  progress: number
+  progress?: number
   distanceTotal?: number
   distanceRemaining?: number
 }
 
 export interface UpdateCargoStatusRequest {
   status: CargoStatus
-  location?: GeoPoint
+  lat?: number
+  lng?: number
   remark?: string
+  operatorId?: string
 }
 
 export interface CargoStatusLog {
-  time: string
+  id: string
+  cargoId: string
   status: CargoStatus
-  operator: string
-  remark: string
-  location?: GeoPoint
+  lat?: number
+  lng?: number
+  remark?: string
+  operatorId?: string
+  createdAt: string
 }
 
 export interface CargoPosition {
   cargoId: string
   vehiclePlate: string
-  driverName: string
-  position: VehiclePosition
-  status: CargoStatus
-  locationDesc: string
+  vehicleId?: number
+  driverName?: string
+  plate?: string
+  lat?: number
+  lng?: number
+  speed?: number
+  heading?: number
+  accuracy?: number
+  position?: VehiclePosition
+  status?: CargoStatus | string
+  locationDesc?: string
   updatedAt: string
   source: string
-  deviceImei: string
+  deviceImei?: string
 }
 
 export interface TrajectoryQuery {
@@ -189,11 +223,11 @@ export interface CargoTrajectory {
 
 export interface CargoEta {
   cargoId: string
-  eta: string
+  eta?: string
   remainingMinutes: number
   distanceRemaining: number
   progress: number
-  trend: 'ON_TRACK' | 'EARLY' | 'DELAYED'
+  trend: 'ON_TRACK' | 'EARLY' | 'DELAYED' | 'STOPPED' | 'NO_VEHICLE' | 'NO_GPS' | 'ERROR' | string
   calculatedAt: string
 }
 

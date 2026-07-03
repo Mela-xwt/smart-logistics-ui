@@ -4,16 +4,23 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { serviceConfig } from '@/services/config'
 import type { Vehicle } from '@/types'
 
+interface RoutePoint {
+  lat: number
+  lng: number
+}
+
 const props = withDefaults(defineProps<{
   vehicles: Vehicle[]
   selectedPlate?: string
   height?: string
   showRoute?: boolean
+  routePoints?: RoutePoint[]
   tooltipStyle?: 'photo' | 'compact'
 }>(), {
   selectedPlate: '',
   height: '360px',
   showRoute: true,
+  routePoints: () => [],
   tooltipStyle: 'photo',
 })
 
@@ -21,6 +28,7 @@ const emit = defineEmits<{ select: [vehicle: Vehicle] }>()
 
 const mapEl = ref<HTMLElement>()
 const usingRealMap = ref(false)
+const mapLoadError = ref('')
 let map: any
 let AMapRef: any
 let markers: any[] = []
@@ -58,6 +66,23 @@ const fallbackPoints = computed(() => props.vehicles.map((vehicle) => {
     top: `${topPercent}%`,
     placement: tooltipPlacement(leftPercent, topPercent),
   }
+}))
+
+const fallbackRoutePoints = computed(() => props.routePoints.map((point) => {
+  const coordinate = coordinateFor({
+    plate: '',
+    driver: '',
+    phone: '',
+    status: 'IN_TRANSIT',
+    speed: 0,
+    lat: point.lat,
+    lng: point.lng,
+    location: '',
+    heartbeat: '',
+  })
+  const leftPercent = Math.min(96, Math.max(4, ((coordinate.lng - bounds.minLng) / (bounds.maxLng - bounds.minLng)) * 100))
+  const topPercent = Math.min(94, Math.max(6, (1 - (coordinate.lat - bounds.minLat) / (bounds.maxLat - bounds.minLat)) * 100))
+  return `${leftPercent},${topPercent}`
 }))
 
 const truckIcon = '<span class="amap-truck-icon"><i class="body"></i><i class="cab"></i><i class="wheel a"></i><i class="wheel b"></i></span>'
@@ -126,6 +151,36 @@ function renderMapData() {
   if (!map || !AMapRef) return
   clearMarkers()
   const path: number[][] = []
+  const routePath = props.routePoints
+    .filter((point) => point.lat != null && point.lng != null)
+    .map((point) => {
+      const coordinate = coordinateFor({
+        plate: '',
+        driver: '',
+        phone: '',
+        status: 'IN_TRANSIT',
+        speed: 0,
+        lat: point.lat,
+        lng: point.lng,
+        location: '',
+        heartbeat: '',
+      })
+      return [coordinate.lng, coordinate.lat]
+    })
+  if (props.showRoute && routePath.length >= 2) {
+    polyline = new AMapRef.Polyline({
+      path: routePath,
+      showDir: true,
+      strokeColor: '#2563eb',
+      strokeOpacity: 0.88,
+      strokeWeight: 6,
+      strokeStyle: 'solid',
+      lineJoin: 'round',
+      lineCap: 'round',
+      zIndex: 40,
+    })
+    polyline.setMap(map)
+  }
   props.vehicles.forEach((vehicle) => {
     if (!vehicle.lat || !vehicle.lng) return
     const coordinate = coordinateFor(vehicle)
@@ -153,11 +208,19 @@ function renderMapData() {
     markers.push(marker)
     path.push([coordinate.lng, coordinate.lat])
   })
-  fitMapToVehicles(path)
+  fitMapToVehicles(routePath.length ? [...routePath, ...path] : path)
 }
 
 async function initMap() {
-  if (!serviceConfig.amapKey || !mapEl.value) return
+  mapLoadError.value = ''
+  if (!serviceConfig.amapKey) {
+    mapLoadError.value = '未读取到 VITE_AMAP_KEY'
+    return
+  }
+  if (!mapEl.value) {
+    mapLoadError.value = '地图容器未挂载'
+    return
+  }
   try {
     if (serviceConfig.amapSecurityCode) {
       ;(window as any)._AMapSecurityConfig = { securityJsCode: serviceConfig.amapSecurityCode }
@@ -179,8 +242,10 @@ async function initMap() {
     map.addControl(new AMapRef.ToolBar({ position: { right: '14px', top: '14px' } }))
     usingRealMap.value = true
     renderMapData()
-  } catch {
+  } catch (error) {
     usingRealMap.value = false
+    mapLoadError.value = error instanceof Error ? error.message : String(error)
+    console.error('高德地图加载失败', error)
   }
 }
 
@@ -196,28 +261,17 @@ onUnmounted(() => {
 <template>
   <div class="smart-map" :style="{ height }">
     <div v-show="usingRealMap" ref="mapEl" class="smart-map-real"></div>
-    <div v-if="usingRealMap" class="map-marker-overlay">
-      <button
-        v-for="point in fallbackPoints"
-        :key="`overlay-${point.vehicle.plate}`"
-        class="map-truck"
-        :class="[point.vehicle.status.toLowerCase(), `tip-${point.placement}`, { selected: selectedPlate === point.vehicle.plate }]"
-        :style="{ left: point.left, top: point.top }"
-        @click="emit('select', point.vehicle)"
-      >
-        <span class="amap-truck-icon" aria-hidden="true"><i class="body"></i><i class="cab"></i><i class="wheel a"></i><i class="wheel b"></i></span>
-        <span class="map-truck-tip" :class="{ compact: tooltipStyle === 'compact' }">
-          <img v-if="tooltipStyle === 'photo'" :src="vehicleImageFor(point.vehicle.plate)" alt="" />
-          <strong>{{ point.vehicle.plate }}</strong>
-          <span v-if="tooltipStyle === 'photo'">{{ point.vehicle.speed }} km/h · {{ point.vehicle.location }}</span>
-          <template v-else>
-            <small>{{ point.vehicle.driver }} · {{ point.vehicle.speed }} km/h</small>
-            <em>{{ point.vehicle.location }}</em>
-          </template>
-        </span>
-      </button>
-    </div>
     <div v-if="!usingRealMap" class="smart-map-fallback">
+      <svg
+        v-if="showRoute && fallbackRoutePoints.length >= 2"
+        class="map-route-overlay"
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <polyline class="map-route-shadow" :points="fallbackRoutePoints.join(' ')" />
+        <polyline class="map-route-line" :points="fallbackRoutePoints.join(' ')" />
+      </svg>
       <div class="map-water"></div>
       <div class="map-road main"></div>
       <div class="map-road branch-a"></div>
@@ -246,6 +300,7 @@ onUnmounted(() => {
       </button>
       <div class="map-legend smart"><span><i class="green-dot"></i>行驶中</span><span><i class="blue-dot"></i>待命</span><span><i class="gray-dot"></i>离线</span></div>
       <div v-if="!serviceConfig.amapKey" class="map-key-tip">配置 VITE_AMAP_KEY 后显示真实高德地图</div>
+      <div v-else-if="mapLoadError" class="map-key-tip error">高德地图加载失败：{{ mapLoadError }}</div>
     </div>
   </div>
 </template>

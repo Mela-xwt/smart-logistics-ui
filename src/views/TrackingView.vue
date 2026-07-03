@@ -35,14 +35,48 @@ const playbackCheckpoints = [
 const playbackTime = computed(() => formatPlaybackTime(Math.round(playback.value * 1.2)))
 let timer: number | undefined
 let fallbackTimer: number | undefined
-const statusText = { CREATED: '待装货', LOADED: '已装货', IN_TRANSIT: '运输中', DELIVERED: '已送达' }
+const statusText = { CREATED: '待装货', LOADED: '已装货', IN_TRANSIT: '运输中', DELIVERED: '已送达', CANCELLED: '已取消' }
 const refreshedAt = ref('12 秒前')
 const trackingHeroImage = 'https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?auto=format&fit=crop&w=1200&q=88'
+const remainingDistanceText = computed(() => {
+  const value = selected.value?.distanceRemaining
+  if (typeof value !== 'number' || value < 0) return '暂无'
+  return `${value.toFixed(value >= 100 ? 0 : 1)} km`
+})
+const remainingTimeText = computed(() => {
+  const minutes = selected.value?.remainingMinutes
+  return formatRemainingMinutes(minutes)
+})
+
+function formatRemainingMinutes(minutes?: number) {
+  if (typeof minutes !== 'number' || minutes < 0) return '暂无'
+  if (minutes < 60) return `${Math.round(minutes)} 分钟`
+  const hours = Math.floor(minutes / 60)
+  const rest = Math.round(minutes % 60)
+  return rest > 0 ? `${hours} 小时 ${rest} 分钟` : `${hours} 小时`
+}
 
 function formatPlaybackTime(minutes: number) {
   const hours = Math.floor(minutes / 60)
   const rest = minutes % 60
   return `${String(hours).padStart(2, '0')}:${String(rest).padStart(2, '0')}`
+}
+
+function formatEta(value?: string, remainingMinutes?: number) {
+  const etaDate = value ? new Date(value) : null
+  if (etaDate && !Number.isNaN(etaDate.getTime())) {
+    return etaDate.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+  }
+  if (typeof remainingMinutes === 'number' && remainingMinutes >= 0) {
+    return `约 ${formatRemainingMinutes(remainingMinutes)} 后`
+  }
+  return '暂无 ETA'
+}
+
+function normalizeProgress(value?: number) {
+  if (typeof value !== 'number' || Number.isNaN(value)) return selected.value?.progress || 0
+  const percent = value > 0 && value <= 1 ? value * 100 : value
+  return Math.max(0, Math.min(100, percent))
 }
 
 function pausePlayback() {
@@ -109,14 +143,28 @@ async function refreshPosition(showMessage = true) {
         cargoApi.eta(selected.value.id),
         cargoApi.timeline(selected.value.id),
       ])
-      const current = vehicles.value.find((item) => item.plate === position.vehiclePlate)
+      const livePosition = position.position || {
+        lat: position.lat ?? 0,
+        lng: position.lng ?? 0,
+        speed: position.speed ?? 0,
+        heading: position.heading ?? 0,
+        accuracy: position.accuracy,
+      }
+      const positionPlate = position.vehiclePlate || position.plate || selected.value.vehiclePlate
+      const current = vehicles.value.find((item) => item.plate === positionPlate)
       if (current) Object.assign(current, {
-        lat: position.position.lat, lng: position.position.lng, speed: position.position.speed,
-        heading: position.position.heading, heartbeat: position.updatedAt, location: position.locationDesc,
+        lat: livePosition.lat, lng: livePosition.lng, speed: livePosition.speed,
+        heading: livePosition.heading, heartbeat: position.updatedAt, location: position.locationDesc || `${livePosition.lat}, ${livePosition.lng}`,
       })
-      trajectory.value = route.points.map((item) => ({ lat: item.lat, lng: item.lng }))
-      selected.value.eta = new Date(eta.eta).toLocaleString('zh-CN')
-      selected.value.progress = eta.progress
+      trajectory.value = route.points
+        .slice()
+        .reverse()
+        .filter((item) => item.lat != null && item.lng != null)
+        .map((item) => ({ lat: item.lat, lng: item.lng }))
+      selected.value.distanceRemaining = eta.distanceRemaining
+      selected.value.remainingMinutes = eta.remainingMinutes
+      selected.value.eta = formatEta(eta.eta, eta.remainingMinutes)
+      selected.value.progress = normalizeProgress(eta.progress)
       timeline.value = timelineResult.events.map((item) => ({
         time: new Date(item.time).toLocaleString('zh-CN'),
         title: item.title,
@@ -186,7 +234,7 @@ onUnmounted(() => {
           <div class="route-summary">
             <div><i class="route-dot start"></i><span>始发地</span><strong>{{ selected.origin }}</strong><small>今天 08:30</small></div>
             <div class="route-line"><span>预计 {{ selected.eta }} 到达</span><i></i></div>
-            <div><i class="route-dot end"></i><span>目的地</span><strong>{{ selected.destination }}</strong><small>剩余约 86 km</small></div>
+            <div><i class="route-dot end"></i><span>目的地</span><strong>{{ selected.destination }}</strong><small>剩余约 {{ remainingDistanceText }}</small></div>
           </div>
         </article>
 
@@ -202,6 +250,7 @@ onUnmounted(() => {
               v-else
               :vehicles="vehicle ? [vehicle] : vehicles"
               :selected-plate="selected.vehiclePlate"
+              :route-points="trajectory"
               height="390px"
             />
             <div v-if="store.alerts.some(a => a.plate === selected.vehiclePlate && a.status === 'PENDING')" class="deviation-badge"><el-icon><Warning /></el-icon>{{ store.alerts.find(a => a.plate === selected.vehiclePlate && a.status === 'PENDING')?.title }}</div>
@@ -285,10 +334,10 @@ onUnmounted(() => {
           <h3>预计到达时间</h3>
           <strong class="eta-time">{{ selected.eta }}</strong>
           <div class="eta-grid">
-            <div><span>剩余距离</span><strong>86 km</strong></div>
+            <div><span>剩余距离</span><strong>{{ remainingDistanceText }}</strong></div>
             <div><span>当前速度</span><strong>{{ vehicle?.speed || 0 }} km/h</strong></div>
           </div>
-          <div class="delay-note"><el-icon><WarningFilled /></el-icon><span>受偏航影响，预计晚到约 <strong>18 分钟</strong></span></div>
+          <div class="delay-note"><el-icon><WarningFilled /></el-icon><span>按当前速度预计还需 <strong>{{ remainingTimeText }}</strong></span></div>
         </article>
 
         <article class="panel">

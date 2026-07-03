@@ -87,7 +87,7 @@ async function openCargoDetail(cargoId: string) {
       destination: detail.destination.name || `${detail.destination.lat}, ${detail.destination.lng}`,
       vehiclePlate: detail.vehiclePlate,
       status: detail.status,
-      progress: detail.progress,
+      progress: detail.progress ?? target.progress,
       eta: detail.eta || '待计算',
       weight: detail.weight,
     })
@@ -148,7 +148,7 @@ async function unbind(cargoId: string) {
 }
 
 const statusText = { IN_TRANSIT: '运输中', IDLE: '待命', OFFLINE: '离线' }
-const cargoStatus = { CREATED: '待装货', LOADED: '已装货', IN_TRANSIT: '运输中', DELIVERED: '已送达' }
+const cargoStatus = { CREATED: '待装货', LOADED: '已装货', IN_TRANSIT: '运输中', DELIVERED: '已送达', CANCELLED: '已取消' }
 </script>
 
 <template>

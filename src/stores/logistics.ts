@@ -93,8 +93,17 @@ export const useLogisticsStore = defineStore('logistics', () => {
 
   const usingDemo = computed(() => isDemoMode())
 
+  function cargoProgress(status: CargoDto['status'], fallback?: number) {
+    if (typeof fallback === 'number') return fallback
+    if (status === 'DELIVERED') return 100
+    if (status === 'IN_TRANSIT') return 68
+    if (status === 'LOADED') return 25
+    return 0
+  }
+
   function mapVehicle(item: VehicleDto): Vehicle {
     return {
+      id: item.id,
       plate: item.plate,
       image: vehicleImages.value[item.plate],
       driver: item.driverName,
@@ -120,8 +129,9 @@ export const useLogisticsStore = defineStore('logistics', () => {
       category: item.cargoType,
       origin: item.origin.name || `${item.origin.lat}, ${item.origin.lng}`,
       destination: item.destination.name || `${item.destination.lat}, ${item.destination.lng}`,
-      progress: item.progress,
+      progress: cargoProgress(item.status, item.progress),
       status: item.status,
+      vehicleId: item.vehicleId,
       vehiclePlate: item.vehiclePlate,
       eta: item.eta || '待计算',
       weight: item.weight,
@@ -254,12 +264,15 @@ export const useLogisticsStore = defineStore('logistics', () => {
     if (!usingDemo.value) {
       const current = vehicles.value.find((item) => item.plate === plate)
       if (!current) return
-      await vehicleApi.update(plate, {
+      const vehicleId = current.id || (await vehicleApi.detail(plate)).id
+      await vehicleApi.update(vehicleId, {
+        plate: current.plate,
         vehicleType: patch.vehicleType || current.vehicleType || 'TRUCK',
         capacity: patch.capacity || current.capacity || 10,
         driverName: patch.driver || current.driver,
         driverPhone: patch.phone || current.phone,
         deviceImei: patch.deviceImei || current.deviceImei || '',
+        status: current.status === 'IN_TRANSIT' ? 'MOVING' : current.status === 'IDLE' ? 'STOPPED' : 'OFFLINE',
       })
       await Promise.all([loadVehicles(), loadDevices()])
       return
@@ -270,7 +283,9 @@ export const useLogisticsStore = defineStore('logistics', () => {
 
   async function removeVehicle(plate: string) {
     if (!usingDemo.value) {
-      await vehicleApi.remove(plate)
+      const current = vehicles.value.find((item) => item.plate === plate)
+      const vehicleId = current?.id || (await vehicleApi.detail(plate)).id
+      await vehicleApi.remove(vehicleId)
       setVehicleImage(plate, '')
       await Promise.all([loadVehicles(), loadCargo(), loadDevices()])
       return
@@ -284,7 +299,9 @@ export const useLogisticsStore = defineStore('logistics', () => {
 
   async function bindCargo(cargoId: string, plate: string) {
     if (!usingDemo.value) {
-      await cargoApi.bind(cargoId, plate)
+      const vehicle = vehicles.value.find((entry) => entry.plate === plate)
+      const vehicleId = vehicle?.id || (await vehicleApi.detail(plate)).id
+      await cargoApi.bind(cargoId, vehicleId)
       await Promise.all([loadVehicles(), loadCargo()])
       return
     }
@@ -322,7 +339,15 @@ export const useLogisticsStore = defineStore('logistics', () => {
 
   async function updateCargoStatus(cargoId: string, status: Cargo['status'], remark = '') {
     if (!usingDemo.value) {
-      const updated = await cargoApi.updateStatus(cargoId, { status, remark })
+      const target = cargo.value.find((item) => item.id === cargoId)
+      const vehicle = vehicles.value.find((item) => item.plate === target?.vehiclePlate)
+      const updated = await cargoApi.updateStatus(cargoId, {
+        status,
+        remark,
+        lat: vehicle?.lat,
+        lng: vehicle?.lng,
+        operatorId: tokenManager.getUser()?.id,
+      })
       const index = cargo.value.findIndex((item) => item.id === cargoId)
       if (index >= 0) cargo.value[index] = mapCargo(updated)
       return
@@ -449,17 +474,17 @@ export const useLogisticsStore = defineStore('logistics', () => {
 
   async function loadVehicles() {
     if (usingDemo.value) return
-    vehicles.value = (await vehicleApi.list({ page: 0, size: 200 })).content.map(mapVehicle)
+    vehicles.value = (await vehicleApi.list({ page: 1, size: 200 })).content.map(mapVehicle)
   }
 
   async function loadCargo() {
     if (usingDemo.value) return
-    cargo.value = (await cargoApi.list({ page: 0, size: 200 })).content.map(mapCargo)
+    cargo.value = (await cargoApi.list({ page: 1, size: 200 })).content.map(mapCargo)
   }
 
   async function loadAlerts() {
     if (usingDemo.value) return
-    alerts.value = (await alertApi.list({ page: 0, size: 200 })).content.map(mapAlert)
+    alerts.value = (await alertApi.list({ page: 1, size: 200 })).content.map(mapAlert)
   }
 
   async function loadDevices() {
@@ -472,7 +497,7 @@ export const useLogisticsStore = defineStore('logistics', () => {
       }))
       return
     }
-    const result = await deviceApi.status({ page: 0, size: 200 })
+    const result = await deviceApi.status({ page: 1, size: 200 })
     devices.value = result.devices.map((item: DeviceDto) => ({
       imei: item.imei,
       plate: item.plate,

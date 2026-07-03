@@ -11,7 +11,7 @@ const selectedCargoId = ref(cargo.value.find((item) => item.vehiclePlate)?.id ||
 const nextStatus = ref<Cargo['status']>('IN_TRANSIT')
 const selectedCargo = computed(() => cargo.value.find((item) => item.id === selectedCargoId.value))
 const commandStatus = { SENT: '已发送', RECEIVED: '待执行', EXECUTED: '已执行', REJECTED: '已拒绝', FAILED: '失败' }
-const cargoStatus = { CREATED: '待装货', LOADED: '已装货', IN_TRANSIT: '运输中', DELIVERED: '已送达' }
+const cargoStatus = { CREATED: '待装货', LOADED: '已装货', IN_TRANSIT: '运输中', DELIVERED: '已送达', CANCELLED: '已取消' }
 
 async function reportStatus() {
   if (!selectedCargoId.value) return
