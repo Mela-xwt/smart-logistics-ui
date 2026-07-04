@@ -8,21 +8,39 @@ import type { Vehicle } from '@/types'
 
 const emit = defineEmits<{ navigate: [page: string] }>()
 const store = useLogisticsStore()
-const { vehicles, alerts, onlineCount, transitCount, pendingAlertCount } = storeToRefs(store)
+const { vehicles, cargo, alerts, onlineCount, transitCount, pendingAlertCount } = storeToRefs(store)
 const refreshedAt = ref('刚刚')
 
 const statusLabel = { IN_TRANSIT: '行驶中', IDLE: '待命', OFFLINE: '离线' }
-const trendData = [
-  { day: '周一', value: 46 },
-  { day: '周二', value: 61 },
-  { day: '周三', value: 52 },
-  { day: '周四', value: 78 },
-  { day: '周五', value: 68 },
-  { day: '周六', value: 88 },
-  { day: '周日', value: 72 },
-]
-const maxTrend = computed(() => Math.max(...trendData.map((item) => item.value)))
-const chartPoints = computed(() => trendData.map((item, index) => {
+const dayFormatter = new Intl.DateTimeFormat('zh-CN', { weekday: 'short' })
+const dateKeyFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' })
+const trendData = computed(() => {
+  const now = new Date()
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(now)
+    date.setDate(date.getDate() - (6 - index))
+    return {
+      key: dateKeyFormatter.format(date),
+      day: dayFormatter.format(date),
+      value: 0,
+    }
+  })
+  const buckets = new Map(days.map((item) => [item.key, item]))
+  cargo.value.forEach((item) => {
+    const rawDate = item.deliveredAt || item.loadedAt || item.createdAt || item.updatedAt
+    if (!rawDate) return
+    const target = buckets.get(dateKeyFormatter.format(new Date(rawDate)))
+    if (target) target.value += 1
+  })
+  return days
+})
+const maxTrend = computed(() => Math.max(1, ...trendData.value.map((item) => item.value)))
+const utilizationRate = computed(() => vehicles.value.length ? Math.round(transitCount.value / vehicles.value.length * 100) : 0)
+const onlineRate = computed(() => vehicles.value.length ? Math.round(onlineCount.value / vehicles.value.length * 100) : 0)
+const criticalPendingCount = computed(() => alerts.value.filter((item) => item.status === 'PENDING' && item.severity === 'CRITICAL').length)
+const completedCargoCount = computed(() => cargo.value.filter((item) => item.status === 'DELIVERED').length)
+const inProgressCargoCount = computed(() => cargo.value.filter((item) => item.status === 'LOADED' || item.status === 'IN_TRANSIT').length)
+const chartPoints = computed(() => trendData.value.map((item, index) => {
   const x = 42 + index * 96
   const y = 178 - (item.value / maxTrend.value) * 132
   return { ...item, x, y }
@@ -48,7 +66,7 @@ const donutBackground = computed(() => {
 async function refresh() {
   try {
     if (store.usingDemo) store.refreshLiveData()
-    else await Promise.all([store.loadVehicles(), store.loadAlerts(), store.loadDevices()])
+    else await Promise.all([store.loadVehicles(), store.loadCargo(), store.loadAlerts(), store.loadDevices()])
     refreshedAt.value = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
     ElMessage.success('车辆位置与运营指标已刷新')
   } catch (error) {
@@ -67,7 +85,7 @@ function selectVehicle(_vehicle: Vehicle) {
       <div>
         <span class="section-kicker">实时运营态势</span>
         <h2>下午好，调度中心</h2>
-        <p>长三角区域当前运力平稳，2 项告警需要优先处理。</p>
+        <p>车辆实时分布已接入当前数据，{{ pendingAlertCount }} 项告警需要优先处理。</p>
       </div>
       <div class="hero-time">
         <span>数据刷新</span>
@@ -81,28 +99,28 @@ function selectVehicle(_vehicle: Vehicle) {
         <span class="train-smoke"></span>
         <span class="engine-nose"></span>
         <div class="metric-icon"><el-icon><Van /></el-icon></div>
-        <div><span>车辆总数</span><strong>{{ vehicles.length }}</strong><small>较昨日 +2</small></div>
+        <div><span>车辆总数</span><strong>{{ vehicles.length }}</strong><small>当前接入车辆</small></div>
         <span class="train-wheels"><i></i><i></i><i></i></span>
       </article>
       <article class="metric-card train-card story-wagon green">
         <span class="wagon-roof"></span>
         <span class="wagon-cargo"></span>
         <div class="metric-icon"><el-icon><Position /></el-icon></div>
-        <div><span>在途车辆</span><strong>{{ transitCount }}</strong><small>运力利用率 78%</small></div>
+        <div><span>在途车辆</span><strong>{{ transitCount }}</strong><small>运力利用率 {{ utilizationRate }}%</small></div>
         <span class="train-wheels"><i></i><i></i></span>
       </article>
       <article class="metric-card train-card story-wagon cyan">
         <span class="wagon-roof"></span>
         <span class="wagon-cargo"></span>
         <div class="metric-icon"><el-icon><Connection /></el-icon></div>
-        <div><span>在线设备</span><strong>{{ onlineCount }}</strong><small>在线率 92%</small></div>
+        <div><span>在线设备</span><strong>{{ onlineCount }}</strong><small>在线率 {{ onlineRate }}%</small></div>
         <span class="train-wheels"><i></i><i></i></span>
       </article>
       <article class="metric-card train-card story-wagon orange" @click="emit('navigate', 'alerts')">
         <span class="wagon-roof"></span>
         <span class="wagon-cargo"></span>
         <div class="metric-icon"><el-icon><Warning /></el-icon></div>
-        <div><span>待处理告警</span><strong>{{ pendingAlertCount }}</strong><small>1 项严重告警</small></div>
+        <div><span>待处理告警</span><strong>{{ pendingAlertCount }}</strong><small>{{ criticalPendingCount }} 项严重告警</small></div>
         <span class="train-wheels"><i></i><i></i></span>
       </article>
     </section>
@@ -110,10 +128,10 @@ function selectVehicle(_vehicle: Vehicle) {
     <section class="dashboard-grid">
       <article class="panel map-panel">
         <div class="panel-head">
-          <div><span class="section-kicker">FLEET MAP</span><h3>长三角车辆实时分布</h3></div>
+          <div><span class="section-kicker">FLEET MAP</span><h3>车辆实时分布</h3></div>
           <button class="text-button" @click="emit('navigate', 'dispatch')">查看调度台 <el-icon><ArrowRight /></el-icon></button>
         </div>
-        <SmartMap :vehicles="vehicles" height="315px" @select="selectVehicle" />
+        <SmartMap :vehicles="vehicles" height="335px" :initial-zoom="7.6" :fit-min-zoom="7.6" :fit-max-zoom="8.6" @select="selectVehicle" />
       </article>
 
       <article class="panel fleet-list-panel">
@@ -174,7 +192,7 @@ function selectVehicle(_vehicle: Vehicle) {
       <article class="panel alert-summary">
         <div class="panel-head"><div><span class="section-kicker">ALERT OVERVIEW</span><h3>告警概览</h3></div><button class="text-button" @click="emit('navigate', 'alerts')">全部告警</button></div>
         <div class="donut-row">
-          <div class="donut" :style="{ background: donutBackground }"><strong>{{ alertTotal }}</strong><span>今日告警</span></div>
+          <div class="donut" :style="{ background: donutBackground }"><strong>{{ alertTotal }}</strong><span>告警总数</span></div>
           <div class="legend-list">
             <div><span><i class="danger-dot"></i>路线偏离</span><strong>{{ alertSummary.route }}</strong></div>
             <div><span><i class="gray-dot"></i>设备离线</span><strong>{{ alertSummary.offline }}</strong></div>
@@ -183,6 +201,12 @@ function selectVehicle(_vehicle: Vehicle) {
           </div>
         </div>
       </article>
+    </section>
+    <section class="metric-grid compact-kpis" aria-label="运输准确指标">
+      <article class="metric-card"><div><span>运输中货物</span><strong>{{ inProgressCargoCount }}</strong><small>来自真实货物列表</small></div></article>
+      <article class="metric-card"><div><span>已完成货物</span><strong>{{ completedCargoCount }}</strong><small>状态 DELIVERED</small></div></article>
+      <article class="metric-card"><div><span>告警处理率</span><strong>{{ alertTotal ? Math.round((alertTotal - pendingAlertCount) / alertTotal * 100) : 100 }}%</strong><small>确认或关闭即计入</small></div></article>
+      <article class="metric-card"><div><span>车辆在线率</span><strong>{{ onlineRate }}%</strong><small>{{ onlineCount }} / {{ vehicles.length || 0 }}</small></div></article>
     </section>
   </div>
 </template>

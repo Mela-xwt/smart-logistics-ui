@@ -17,23 +17,16 @@ const loadError = ref('')
 const selectedId = ref(cargo.value[0]?.id || '')
 const selected = computed(() => cargo.value.find((item) => item.id === selectedId.value) || cargo.value[0])
 const vehicle = computed(() => vehicles.value.find((item) => item.plate === selected.value?.vehiclePlate))
+const cargoGroups = computed(() => ({
+  notStarted: cargo.value.filter((item) => item.status === 'CREATED'),
+  inTransit: cargo.value.filter((item) => item.status === 'LOADED' || item.status === 'IN_TRANSIT'),
+  completed: cargo.value.filter((item) => item.status === 'DELIVERED' || item.status === 'CANCELLED'),
+}))
 const driverInitial = computed(() => (vehicle.value?.driver || '张建国').slice(0, 1))
 const driverAvatarTone = computed(() => {
   const seed = Array.from(vehicle.value?.plate || selected.value?.id || 'default').reduce((sum, char) => sum + char.charCodeAt(0), 0)
   return `tone-${seed % 4}`
 })
-const playback = ref(68)
-const playing = ref(false)
-const speed = ref(1)
-const playbackPanel = ref<HTMLElement>()
-const playbackCheckpoints = [
-  { progress: 0, label: '上海仓', sublabel: '始发仓', icon: 'warehouse' },
-  { progress: 34, label: '嘉兴枢纽', sublabel: '中转节点', icon: 'package' },
-  { progress: 68, label: '运输途中', sublabel: '当前位置', icon: 'truck' },
-  { progress: 100, label: '杭州仓', sublabel: '目的仓', icon: 'warehouse' },
-] as const
-const playbackTime = computed(() => formatPlaybackTime(Math.round(playback.value * 1.2)))
-let timer: number | undefined
 let fallbackTimer: number | undefined
 const statusText = { CREATED: '待装货', LOADED: '已装货', IN_TRANSIT: '运输中', DELIVERED: '已送达', CANCELLED: '已取消' }
 const refreshedAt = ref('12 秒前')
@@ -47,6 +40,7 @@ const remainingTimeText = computed(() => {
   const minutes = selected.value?.remainingMinutes
   return formatRemainingMinutes(minutes)
 })
+const phoneDialogVisible = ref(false)
 
 function formatRemainingMinutes(minutes?: number) {
   if (typeof minutes !== 'number' || minutes < 0) return '暂无'
@@ -54,12 +48,6 @@ function formatRemainingMinutes(minutes?: number) {
   const hours = Math.floor(minutes / 60)
   const rest = Math.round(minutes % 60)
   return rest > 0 ? `${hours} 小时 ${rest} 分钟` : `${hours} 小时`
-}
-
-function formatPlaybackTime(minutes: number) {
-  const hours = Math.floor(minutes / 60)
-  const rest = minutes % 60
-  return `${String(hours).padStart(2, '0')}:${String(rest).padStart(2, '0')}`
 }
 
 function formatEta(value?: string, remainingMinutes?: number) {
@@ -79,47 +67,19 @@ function normalizeProgress(value?: number) {
   return Math.max(0, Math.min(100, percent))
 }
 
-function pausePlayback() {
-  playing.value = false
-  window.clearInterval(timer)
+function pickCargo(cargoId: string) {
+  selectedId.value = cargoId
 }
 
-function togglePlayback() {
-  playing.value = !playing.value
-  window.clearInterval(timer)
-  if (playing.value) {
-    if (playback.value >= 100) playback.value = 0
-    timer = window.setInterval(() => {
-      playback.value = Math.min(100, playback.value + speed.value)
-      if (playback.value >= 100) {
-        playing.value = false
-        window.clearInterval(timer)
-      }
-    }, 180)
-  }
-}
-
-function seekCheckpoint(direction: -1 | 1) {
-  pausePlayback()
-  const values = playbackCheckpoints.map((item) => item.progress)
-  const target = direction < 0
-    ? [...values].reverse().find((value) => value < playback.value)
-    : values.find((value) => value > playback.value)
-  playback.value = target ?? (direction < 0 ? 0 : 100)
-}
-
-async function togglePlaybackFullscreen() {
-  if (document.fullscreenElement) {
-    await document.exitFullscreen()
-  } else {
-    await playbackPanel.value?.requestFullscreen()
-  }
-}
-
-function confirmReceipt() {
+async function confirmReceipt() {
   if (!selected.value) return
-  store.confirmReceipt(selected.value.id)
-  ElMessage.success('收货确认成功，运单已完成')
+  if (selected.value.status === 'DELIVERED') return
+  try {
+    await store.confirmReceipt(selected.value.id)
+    ElMessage.success('收货确认成功，运单已完成')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '确认收货失败')
+  }
 }
 
 async function refreshPosition(showMessage = true) {
@@ -183,7 +143,7 @@ async function refreshPosition(showMessage = true) {
 }
 
 function contactDriver() {
-  ElMessage.success(`正在呼叫 ${vehicle.value?.driver || '承运司机'}（${vehicle.value?.phone || '暂无号码'}）`)
+  phoneDialogVisible.value = true
 }
 
 function configureFallback() {
@@ -197,7 +157,6 @@ onMounted(() => void refreshPosition(false))
 watch(selectedId, () => void refreshPosition(false))
 watch(() => store.realtimeState, configureFallback, { immediate: true })
 onUnmounted(() => {
-  window.clearInterval(timer)
   window.clearInterval(fallbackTimer)
 })
 </script>
@@ -210,11 +169,55 @@ onUnmounted(() => {
         <h2>全链路在途监控</h2>
       </div>
       <div class="filter-actions">
-        <el-select v-model="selectedId" style="width: 240px" placeholder="选择运单">
-          <el-option v-for="item in cargo" :key="item.id" :label="`${item.id} · ${item.name}`" :value="item.id" />
-        </el-select>
         <el-button icon="Refresh" @click="refreshPosition()">刷新位置</el-button>
       </div>
+    </section>
+
+    <section class="cargo-stage-grid">
+      <article class="panel cargo-stage-panel">
+        <div class="panel-head"><div><span class="section-kicker">NOT STARTED</span><h3>未开始运输</h3></div><strong>{{ cargoGroups.notStarted.length }}</strong></div>
+        <button
+          v-for="item in cargoGroups.notStarted"
+          :key="item.id"
+          type="button"
+          :class="{ active: selectedId === item.id }"
+          @click="pickCargo(item.id)"
+        >
+          <span><strong>{{ item.name }}</strong><small>{{ item.id }}</small></span>
+          <em>{{ statusText[item.status] }}</em>
+        </button>
+        <el-empty v-if="!cargoGroups.notStarted.length" description="暂无未开始货物" :image-size="54" />
+      </article>
+
+      <article class="panel cargo-stage-panel">
+        <div class="panel-head"><div><span class="section-kicker">IN TRANSIT</span><h3>运输中</h3></div><strong>{{ cargoGroups.inTransit.length }}</strong></div>
+        <button
+          v-for="item in cargoGroups.inTransit"
+          :key="item.id"
+          type="button"
+          :class="{ active: selectedId === item.id }"
+          @click="pickCargo(item.id)"
+        >
+          <span><strong>{{ item.name }}</strong><small>{{ item.id }}</small></span>
+          <em>{{ item.vehiclePlate || '待绑定车辆' }}</em>
+        </button>
+        <el-empty v-if="!cargoGroups.inTransit.length" description="暂无运输中货物" :image-size="54" />
+      </article>
+
+      <article class="panel cargo-stage-panel">
+        <div class="panel-head"><div><span class="section-kicker">COMPLETED</span><h3>已完成</h3></div><strong>{{ cargoGroups.completed.length }}</strong></div>
+        <button
+          v-for="item in cargoGroups.completed"
+          :key="item.id"
+          type="button"
+          :class="{ active: selectedId === item.id }"
+          @click="pickCargo(item.id)"
+        >
+          <span><strong>{{ item.name }}</strong><small>{{ item.id }}</small></span>
+          <em>{{ statusText[item.status] }}</em>
+        </button>
+        <el-empty v-if="!cargoGroups.completed.length" description="暂无已完成货物" :image-size="54" />
+      </article>
     </section>
 
     <section v-if="selected" class="tracking-layout">
@@ -226,9 +229,6 @@ onUnmounted(() => {
               <span class="muted">运单号 {{ selected.id }}</span>
               <h3>{{ selected.name }}</h3>
               <p>{{ selected.category }} · 承运车辆 {{ selected.vehiclePlate || '暂未绑定' }}</p>
-            </div>
-            <div class="progress-orb" :style="{ '--progress': `${selected.progress * 3.6}deg` }">
-              <div><strong>{{ selected.progress }}%</strong><span>运输进度</span></div>
             </div>
           </div>
           <div class="route-summary">
@@ -251,79 +251,9 @@ onUnmounted(() => {
               :vehicles="vehicle ? [vehicle] : vehicles"
               :selected-plate="selected.vehiclePlate"
               :route-points="trajectory"
-              height="390px"
+              height="560px"
             />
             <div v-if="store.alerts.some(a => a.plate === selected.vehiclePlate && a.status === 'PENDING')" class="deviation-badge"><el-icon><Warning /></el-icon>{{ store.alerts.find(a => a.plate === selected.vehiclePlate && a.status === 'PENDING')?.title }}</div>
-          </div>
-          <div ref="playbackPanel" class="logistics-playback" :class="{ running: playing }">
-            <div class="playback-checkpoints">
-              <div
-                v-for="checkpoint in playbackCheckpoints"
-                :key="checkpoint.progress"
-                class="playback-checkpoint"
-                :class="{ passed: playback >= checkpoint.progress, current: Math.abs(playback - checkpoint.progress) < 10 }"
-              >
-                <strong>{{ checkpoint.label }}</strong>
-                <span>{{ checkpoint.sublabel }}</span>
-                <div class="checkpoint-visual" :class="checkpoint.icon" aria-hidden="true">
-                  <template v-if="checkpoint.icon === 'warehouse'">
-                    <i class="warehouse-roof"></i><i class="warehouse-body"></i><i class="warehouse-door"></i>
-                  </template>
-                  <template v-else-if="checkpoint.icon === 'package'">
-                    <i class="package-box"></i><i class="package-tape"></i>
-                  </template>
-                  <template v-else>
-                    <i class="truck-box"></i><i class="truck-cab"></i><i class="truck-wheel one"></i><i class="truck-wheel two"></i>
-                  </template>
-                </div>
-              </div>
-            </div>
-
-            <div class="conveyor-wrap">
-              <div class="conveyor-belt">
-                <div class="conveyor-progress" :style="{ width: `${playback}%` }"></div>
-                <div class="conveyor-rollers"></div>
-                <span
-                  v-for="checkpoint in playbackCheckpoints"
-                  :key="`marker-${checkpoint.progress}`"
-                  class="conveyor-marker"
-                  :class="{ passed: playback >= checkpoint.progress }"
-                  :style="{ left: `${checkpoint.progress}%` }"
-                ></span>
-                <div class="cargo-handle" :style="{ left: `${playback}%` }" aria-hidden="true">
-                  <el-icon><Box /></el-icon>
-                </div>
-                <input
-                  v-model.number="playback"
-                  class="conveyor-range"
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="1"
-                  aria-label="轨迹回放进度"
-                  @pointerdown="pausePlayback"
-                />
-              </div>
-            </div>
-
-            <div class="playback-toolbar">
-              <button class="playback-primary" type="button" data-testid="playback-button" :aria-label="playing ? '暂停回放' : '开始回放'" @click="togglePlayback">
-                <el-icon><VideoPause v-if="playing" /><VideoPlay v-else /></el-icon>
-              </button>
-              <strong class="playback-time">{{ playbackTime }} <span>/ 02:00</span></strong>
-              <button class="checkpoint-button" type="button" @click="seekCheckpoint(-1)">
-                <el-icon><DArrowLeft /></el-icon><span>上一节点</span>
-              </button>
-              <button class="checkpoint-button" type="button" @click="seekCheckpoint(1)">
-                <el-icon><DArrowRight /></el-icon><span>下一节点</span>
-              </button>
-              <div class="speed-switch" aria-label="回放速度">
-                <button v-for="rate in [1, 2, 4]" :key="rate" type="button" :class="{ active: speed === rate }" @click="speed = rate">{{ rate }}×</button>
-              </div>
-              <button class="fullscreen-button" type="button" aria-label="全屏查看轨迹回放" @click="togglePlaybackFullscreen">
-                <el-icon><FullScreen /></el-icon>
-              </button>
-            </div>
           </div>
         </article>
       </div>
@@ -357,13 +287,23 @@ onUnmounted(() => {
           <div><strong>{{ vehicle?.driver || '张建国' }}</strong><span>承运司机 · 驾龄 12 年 · 信用评分 98</span></div>
           <el-button circle icon="Phone" type="primary" title="联系司机" @click="contactDriver" />
         </article>
-        <article v-if="selected.status === 'DELIVERED'" class="panel receipt-card">
+        <article class="panel receipt-card">
           <div class="receipt-icon"><el-icon><GoodsFilled /></el-icon></div>
-          <div><span class="section-kicker">RECEIPT</span><h3>{{ selected.received ? '已确认收货' : '货物已到达' }}</h3><p>{{ selected.received ? '该运单已完成收货确认。' : '请核对货物后完成收货确认。' }}</p></div>
-          <el-button v-if="!selected.received" type="success" @click="confirmReceipt">确认收货</el-button>
-          <el-icon v-else class="receipt-done"><CircleCheckFilled /></el-icon>
+          <div><span class="section-kicker">RECEIPT</span><h3>{{ selected.status === 'DELIVERED' ? '已完成' : '确认收货' }}</h3><p>{{ selected.status === 'DELIVERED' ? '该运单已完成，不能重复确认。' : '核对货物后点击确认，后端会把货物状态更新为已送达。' }}</p></div>
+          <el-button type="success" :disabled="selected.status === 'DELIVERED'" @click="confirmReceipt">确认收货</el-button>
+          <el-icon v-if="selected.status === 'DELIVERED'" class="receipt-done"><CircleCheckFilled /></el-icon>
         </article>
       </aside>
     </section>
+
+    <el-dialog v-model="phoneDialogVisible" :title="`联系 ${vehicle?.driver || '承运司机'}`" width="360px" class="phone-dialog">
+      <div class="phone-dialog-body">
+        <span>联系电话</span>
+        <strong>{{ vehicle?.phone || '暂无司机电话' }}</strong>
+      </div>
+      <template #footer>
+        <el-button type="primary" @click="phoneDialogVisible = false">知道了</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>

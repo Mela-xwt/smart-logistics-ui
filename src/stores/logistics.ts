@@ -22,9 +22,9 @@ export const useLogisticsStore = defineStore('logistics', () => {
     { id: 'CMD-0629-002', plate: '浙B·L8821', type: '停靠指令', content: '请在下一服务区安全停靠并检查货箱。', status: 'EXECUTED', createdAt: '13:58', executedAt: '14:06' },
   ]
   const defaultNotifications = (): NotificationItem[] => [
-    { id: 'NTF-1', title: '严重偏航告警', content: '沪A·C0291 偏离 G60 推荐路线约 8 公里。', type: 'alert', time: '14:28', read: false },
-    { id: 'NTF-2', title: '调度指令已送达', content: '路线调整指令已送达沪A·C0291车载终端。', type: 'command', time: '14:31', read: false },
-    { id: 'NTF-3', title: '设备恢复在线', content: 'GPS-浙B-L8821 已恢复心跳上报。', type: 'system', time: '13:40', read: true },
+    { id: 'NTF-1', title: '严重偏航告警', content: '沪A·C0291 偏离 G60 推荐路线约 8 公里。', type: 'alert', time: '14:28', read: false, targetPage: 'alerts', targetId: 'ALT-0629-01' },
+    { id: 'NTF-2', title: '调度指令已送达', content: '路线调整指令已送达沪A·C0291车载终端。', type: 'command', time: '14:31', read: false, targetPage: 'driver', targetId: 'CMD-0629-001' },
+    { id: 'NTF-3', title: '设备恢复在线', content: 'GPS-浙B-L8821 已恢复心跳上报。', type: 'system', time: '13:40', read: true, targetPage: 'dispatch' },
   ]
   let saved: {
     vehicles: Vehicle[]
@@ -101,6 +101,45 @@ export const useLogisticsStore = defineStore('logistics', () => {
     return 0
   }
 
+  function nowText() {
+    return new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+  }
+
+  function formatLocation(item: VehicleDto) {
+    if (item.locationDesc) return item.locationDesc
+    if (item.position?.lat != null && item.position?.lng != null) {
+      return `${item.position.lat.toFixed(5)}, ${item.position.lng.toFixed(5)}`
+    }
+    return '暂无位置'
+  }
+
+  function addNotification(item: Omit<NotificationItem, 'id' | 'time' | 'read'> & Partial<Pick<NotificationItem, 'id' | 'time' | 'read'>>) {
+    notifications.value.unshift({
+      id: item.id || `NTF-${Date.now()}-${Math.round(Math.random() * 999)}`,
+      title: item.title,
+      content: item.content,
+      type: item.type,
+      time: item.time || nowText(),
+      read: item.read ?? false,
+      targetPage: item.targetPage,
+      targetId: item.targetId,
+    })
+  }
+
+  function syncVehicleCargoBindings() {
+    const cargosByPlate = cargo.value.reduce<Record<string, string[]>>((result, item) => {
+      if (item.vehiclePlate) {
+        if (!result[item.vehiclePlate]) result[item.vehiclePlate] = []
+        result[item.vehiclePlate].push(item.id)
+      }
+      return result
+    }, {})
+    vehicles.value.forEach((vehicle) => {
+      const bound = cargosByPlate[vehicle.plate]
+      vehicle.cargoId = bound?.length ? bound.join('、') : vehicle.cargoId
+    })
+  }
+
   function mapVehicle(item: VehicleDto): Vehicle {
     return {
       id: item.id,
@@ -114,7 +153,7 @@ export const useLogisticsStore = defineStore('logistics', () => {
       lng: item.position?.lng || 121.4737,
       heading: item.position?.heading,
       cargoId: item.cargoId,
-      location: item.locationDesc || '位置未知',
+      location: formatLocation(item),
       heartbeat: item.updatedAt,
       deviceImei: item.deviceImei,
       vehicleType: item.vehicleType,
@@ -139,6 +178,12 @@ export const useLogisticsStore = defineStore('logistics', () => {
       originLng: item.origin.lng,
       destinationLat: item.destination.lat,
       destinationLng: item.destination.lng,
+      distanceRemaining: item.distanceRemaining,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+      loadedAt: item.loadedAt,
+      deliveredAt: item.deliveredAt,
+      received: item.status === 'DELIVERED',
     }
   }
 
@@ -350,25 +395,36 @@ export const useLogisticsStore = defineStore('logistics', () => {
       })
       const index = cargo.value.findIndex((item) => item.id === cargoId)
       if (index >= 0) cargo.value[index] = mapCargo(updated)
+      syncVehicleCargoBindings()
+      addNotification({
+        title: '货物状态已更新',
+        content: `${cargoId} 已更新为 ${status}`,
+        type: 'system',
+        targetPage: 'tracking',
+        targetId: cargoId,
+      })
       return
     }
     const item = cargo.value.find((entry) => entry.id === cargoId)
     if (!item) return
     item.status = status
     if (status === 'DELIVERED') item.progress = 100
-    notifications.value.unshift({
-      id: `NTF-${Date.now()}`,
+    addNotification({
       title: '货物状态已更新',
       content: `${cargoId} 已更新为 ${status}`,
       type: 'system',
-      time: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }),
-      read: false,
+      targetPage: 'tracking',
+      targetId: cargoId,
     })
   }
 
-  function confirmReceipt(cargoId: string) {
+  async function confirmReceipt(cargoId: string) {
     const item = cargo.value.find((entry) => entry.id === cargoId)
-    if (item) item.received = true
+    if (!item) return
+    if (item.status === 'DELIVERED') return
+    await updateCargoStatus(cargoId, 'DELIVERED', '前端确认收货')
+    const updated = cargo.value.find((entry) => entry.id === cargoId)
+    if (updated) updated.received = true
   }
 
   async function issueCommand(plate: string, type: string, content: string) {
@@ -393,13 +449,12 @@ export const useLogisticsStore = defineStore('logistics', () => {
     commands.value.unshift(record)
     window.setTimeout(() => {
       record.status = 'RECEIVED'
-      notifications.value.unshift({
-        id: `NTF-${Date.now()}`,
+      addNotification({
         title: '调度指令已送达',
         content: `${record.id} 已送达 ${plate} 车载终端，等待司机执行。`,
         type: 'command',
-        time: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }),
-        read: false,
+        targetPage: 'driver',
+        targetId: record.id,
       })
     }, 800)
     return record
@@ -410,18 +465,47 @@ export const useLogisticsStore = defineStore('logistics', () => {
     if (!record) return
     record.status = 'EXECUTED'
     record.executedAt = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-    notifications.value.unshift({
-      id: `NTF-${Date.now()}`,
+    addNotification({
       title: '调度指令执行完成',
       content: `${record.plate} 已确认执行「${record.type}」。`,
       type: 'command',
       time: record.executedAt,
-      read: false,
+      targetPage: 'driver',
+      targetId: id,
     })
   }
 
-  function markNotificationsRead() {
-    notifications.value.forEach((item) => { item.read = true })
+  function markNotificationsRead(ids?: string[]) {
+    const targetIds = ids ? new Set(ids) : null
+    notifications.value.forEach((item) => {
+      if (!targetIds || targetIds.has(item.id)) item.read = true
+    })
+  }
+
+  function markNotificationRead(id: string) {
+    const target = notifications.value.find((item) => item.id === id)
+    if (target) target.read = true
+  }
+
+  function removeNotification(id: string) {
+    notifications.value = notifications.value.filter((item) => item.id !== id)
+  }
+
+  function removeReadNotifications() {
+    notifications.value = notifications.value.filter((item) => !item.read)
+  }
+
+  function removeAlerts(ids: string[]) {
+    const targetIds = new Set(ids)
+    alerts.value = alerts.value.filter((item) => !targetIds.has(item.id))
+    if (!usingDemo.value) {
+      addNotification({
+        title: '告警列表已整理',
+        content: `已从当前工作台移除 ${ids.length} 条已处理告警。`,
+        type: 'system',
+        targetPage: 'alerts',
+      })
+    }
   }
 
   function refreshLiveData() {
@@ -461,13 +545,13 @@ export const useLogisticsStore = defineStore('logistics', () => {
       description: '货箱温度连续 3 分钟高于设定阈值，请立即联系司机检查制冷设备。',
     }
     alerts.value.unshift(item)
-    notifications.value.unshift({
-      id: `NTF-${Date.now()}`,
+    addNotification({
       title: item.title,
       content: `${item.plate} · ${item.location}，请立即处理。`,
       type: 'alert',
       time: now,
-      read: false,
+      targetPage: 'alerts',
+      targetId: item.id,
     })
     return item
   }
@@ -475,11 +559,13 @@ export const useLogisticsStore = defineStore('logistics', () => {
   async function loadVehicles() {
     if (usingDemo.value) return
     vehicles.value = (await vehicleApi.list({ page: 1, size: 200 })).content.map(mapVehicle)
+    syncVehicleCargoBindings()
   }
 
   async function loadCargo() {
     if (usingDemo.value) return
     cargo.value = (await cargoApi.list({ page: 1, size: 200 })).content.map(mapCargo)
+    syncVehicleCargoBindings()
   }
 
   async function loadAlerts() {
@@ -537,11 +623,26 @@ export const useLogisticsStore = defineStore('logistics', () => {
           id: event.alertId, title: event.title, type: event.alertType, severity: event.severity,
           status: 'PENDING', plate: event.vehiclePlate, location: '实时上报', createdAt: event.triggeredAt, description: event.title,
         })
+        addNotification({
+          title: event.title,
+          content: `${event.vehiclePlate} 触发实时告警，请进入告警中心处理。`,
+          type: 'alert',
+          time: event.triggeredAt ? new Date(event.triggeredAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : undefined,
+          targetPage: 'alerts',
+          targetId: event.alertId,
+        })
       }
     })
     realtimeClient.on('command.ack', (event) => {
       const target = commands.value.find((item) => item.id === event.commandId)
       if (target) target.status = event.status === 'FAILED' ? 'FAILED' : event.status
+      addNotification({
+        title: '调度指令回执',
+        content: `${event.commandId} 状态更新为 ${event.status}`,
+        type: 'command',
+        targetPage: 'driver',
+        targetId: event.commandId,
+      })
     })
     realtimeClient.subscribe('vehicle.position', ['*'])
     realtimeClient.subscribe('alert.triggered', ['*'])
@@ -606,7 +707,12 @@ export const useLogisticsStore = defineStore('logistics', () => {
     confirmReceipt,
     issueCommand,
     executeCommand,
+    addNotification,
     markNotificationsRead,
+    markNotificationRead,
+    removeNotification,
+    removeReadNotifications,
+    removeAlerts,
     refreshLiveData,
     resetDemoData,
     simulateAlert,

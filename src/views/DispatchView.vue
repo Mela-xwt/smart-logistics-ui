@@ -4,9 +4,8 @@ import { storeToRefs } from 'pinia'
 import { ElMessage } from 'element-plus'
 import { useLogisticsStore } from '@/stores/logistics'
 import type { Vehicle } from '@/types'
-import { vehicleApi } from '@/services/api'
+import { fileApi, vehicleApi } from '@/services/api'
 import SmartMap from '@/components/SmartMap.vue'
-import { imageFileToDataUrl } from '@/utils/image'
 
 const store = useLogisticsStore()
 const { vehicles, commands } = storeToRefs(store)
@@ -14,15 +13,32 @@ const keyword = ref('')
 const status = ref('')
 const selected = ref<Vehicle | null>(vehicles.value[0] || null)
 const dialogVisible = ref(false)
-const mapZoom = ref(100)
 const command = reactive({ type: 'ROUTE_ADJUST', content: '请回到 G60 推荐路线，保持 30 秒一次心跳上报。' })
 const submitting = ref(false)
 const vehicleImageInput = ref<HTMLInputElement | null>(null)
+const phoneDialogVisible = ref(false)
+const phoneDialog = reactive({ name: '', phone: '' })
 
 const filtered = computed(() => vehicles.value.filter((item) => {
   const matchesKeyword = !keyword.value || `${item.plate}${item.driver}`.includes(keyword.value)
   return matchesKeyword && (!status.value || item.status === status.value)
 }))
+const selectedCargoCount = computed(() => selected.value?.cargoId ? selected.value.cargoId.split('、').filter(Boolean).length : 0)
+const selectedTaskWidth = computed(() => `${Math.min(100, Math.max(8, selectedCargoCount.value * 32))}%`)
+const selectedLocationText = computed(() => locationText(selected.value))
+
+function coordinateText(lat?: number, lng?: number) {
+  if (typeof lat !== 'number' || typeof lng !== 'number') return ''
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return ''
+  return `${lat.toFixed(6)}, ${lng.toFixed(6)}`
+}
+
+function locationText(vehicle?: Vehicle | null) {
+  if (!vehicle) return '暂无位置'
+  const location = vehicle.location?.trim()
+  if (location && location !== '暂无位置' && location !== '位置未知') return location
+  return coordinateText(vehicle.lat, vehicle.lng) || '暂无位置'
+}
 
 async function submitCommand() {
   if (!selected.value || !command.content.trim()) return
@@ -45,28 +61,30 @@ async function selectVehicle(vehicle: Vehicle) {
   if (store.usingDemo) return
   try {
     const detail = await vehicleApi.detail(vehicle.plate)
+    const task = await vehicleApi.activeTask(vehicle.plate).catch(() => null)
+    const cargoIds = task?.cargos?.map((item) => item.cargoId).filter(Boolean) || []
+    const lat = detail.position?.lat ?? vehicle.lat
+    const lng = detail.position?.lng ?? vehicle.lng
     Object.assign(vehicle, {
       driver: detail.driverName,
       phone: detail.driverPhone,
       speed: detail.position?.speed || 0,
-      lat: detail.position?.lat || vehicle.lat,
-      lng: detail.position?.lng || vehicle.lng,
+      lat,
+      lng,
       heading: detail.position?.heading,
-      location: detail.locationDesc || vehicle.location,
+      location: detail.locationDesc || coordinateText(lat, lng) || vehicle.location,
       heartbeat: detail.updatedAt,
-      cargoId: detail.cargoId,
+      cargoId: cargoIds.length ? cargoIds.join('、') : detail.cargoId,
     })
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '车辆详情加载失败')
   }
 }
 
-function changeZoom(delta: number) {
-  mapZoom.value = Math.max(80, Math.min(140, mapZoom.value + delta))
-}
-
 function contactDriver() {
-  ElMessage.success(`正在呼叫 ${selected.value?.driver}（${selected.value?.phone}）`)
+  phoneDialog.name = selected.value?.driver || '司机'
+  phoneDialog.phone = selected.value?.phone || '暂无司机电话'
+  phoneDialogVisible.value = true
 }
 
 async function uploadVehicleImage(event: Event) {
@@ -74,9 +92,9 @@ async function uploadVehicleImage(event: Event) {
   const file = input.files?.[0]
   if (!file || !selected.value) return
   try {
-    const image = await imageFileToDataUrl(file, { maxSize: 1280 })
-    store.setVehicleImage(selected.value.plate, image)
-    ElMessage.success(`${selected.value.plate} 的车辆图片已更新`)
+    const result = await fileApi.uploadImage(file)
+    store.setVehicleImage(selected.value.plate, result.url)
+    ElMessage.success(`${selected.value.plate} 的车辆图片已上传到后端文件服务`)
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '车辆图片上传失败')
   } finally {
@@ -99,7 +117,7 @@ async function uploadVehicleImage(event: Event) {
       <div class="dispatch-list">
         <button v-for="vehicle in filtered" :key="vehicle.plate" :class="{ active: selected?.plate === vehicle.plate }" @click="selectVehicle(vehicle)">
           <span class="vehicle-badge"><el-icon><Van /></el-icon></span>
-          <span><strong>{{ vehicle.plate }}</strong><small>{{ vehicle.driver }} · {{ vehicle.location }}</small></span>
+          <span><strong>{{ vehicle.plate }}</strong><small>{{ vehicle.driver }} · {{ locationText(vehicle) }}</small></span>
           <i :class="vehicle.status.toLowerCase()"></i>
         </button>
         <el-empty v-if="!filtered.length" description="暂无符合条件的车辆" :image-size="72" />
@@ -109,7 +127,7 @@ async function uploadVehicleImage(event: Event) {
     <section class="panel map-panel dispatch-map">
       <div class="panel-head">
         <div><span class="section-kicker">REAL-TIME FLEET</span><h3>车辆实时态势</h3></div>
-        <div class="map-controls"><span>{{ mapZoom }}%</span><button @click="changeZoom(10)"><el-icon><Plus /></el-icon></button><button @click="changeZoom(-10)"><el-icon><Minus /></el-icon></button></div>
+        <span class="live-text"><i></i>高德地图控件</span>
       </div>
       <SmartMap :vehicles="vehicles" :selected-plate="selected?.plate" height="580px" tooltip-style="compact" @select="selectVehicle" />
     </section>
@@ -130,10 +148,10 @@ async function uploadVehicleImage(event: Event) {
       <div class="detail-stats">
         <div><span>当前速度</span><strong>{{ selected.speed }} <small>km/h</small></strong></div>
         <div><span>设备心跳</span><strong>{{ selected.heartbeat }}</strong></div>
-        <div><span>当前位置</span><strong>{{ selected.location }}</strong></div>
+        <div><span>当前位置</span><strong>{{ selectedLocationText }}</strong></div>
         <div><span>绑定运单</span><strong>{{ selected.cargoId || '暂无' }}</strong></div>
       </div>
-      <div class="detail-route"><span>今日里程</span><strong>286.4 km</strong><div><i style="width: 72%"></i></div><small>日计划完成 72%</small></div>
+      <div class="detail-route"><span>当前任务</span><strong>{{ selectedCargoCount }} 单</strong><div><i :style="{ width: selectedTaskWidth }"></i></div><small>{{ selected.cargoId || '暂无绑定运单' }}</small></div>
       <button class="dispatch-push-button primary" type="button" @click="dialogVisible = true">
         <span class="push-shadow"></span>
         <span class="push-edge"></span>
@@ -166,6 +184,16 @@ async function uploadVehicleImage(event: Event) {
         <el-form-item label="调度说明"><el-input v-model="command.content" type="textarea" :rows="4" /></el-form-item>
       </el-form>
       <template #footer><el-button @click="dialogVisible = false">取消</el-button><el-button type="primary" :loading="submitting" @click="submitCommand">下发至车载终端</el-button></template>
+    </el-dialog>
+
+    <el-dialog v-model="phoneDialogVisible" :title="`联系 ${phoneDialog.name}`" width="360px" class="phone-dialog">
+      <div class="phone-dialog-body">
+        <span>联系电话</span>
+        <strong>{{ phoneDialog.phone }}</strong>
+      </div>
+      <template #footer>
+        <el-button type="primary" @click="phoneDialogVisible = false">知道了</el-button>
+      </template>
     </el-dialog>
   </div>
 </template>

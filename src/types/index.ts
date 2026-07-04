@@ -42,6 +42,10 @@ export interface Cargo {
   originLng?: number
   destinationLat?: number
   destinationLng?: number
+  createdAt?: string
+  updatedAt?: string
+  loadedAt?: string
+  deliveredAt?: string
 }
 
 export interface AlertItem {
@@ -98,4 +102,6 @@ export interface NotificationItem {
   type: 'alert' | 'command' | 'system'
   time: string
   read: boolean
+  targetPage?: string
+  targetId?: string
 }

@@ -16,12 +16,18 @@ const props = withDefaults(defineProps<{
   showRoute?: boolean
   routePoints?: RoutePoint[]
   tooltipStyle?: 'photo' | 'compact'
+  initialZoom?: number
+  fitMinZoom?: number
+  fitMaxZoom?: number
 }>(), {
   selectedPlate: '',
   height: '360px',
   showRoute: true,
   routePoints: () => [],
   tooltipStyle: 'photo',
+  initialZoom: 9.2,
+  fitMinZoom: 8.6,
+  fitMaxZoom: 13,
 })
 
 const emit = defineEmits<{ select: [vehicle: Vehicle] }>()
@@ -141,8 +147,8 @@ function fitMapToVehicles(path: number[][]) {
     hasFitInitialView = true
     window.setTimeout(() => {
       const zoom = map.getZoom?.()
-      if (typeof zoom === 'number' && zoom < 8.6) map.setZoom(8.8)
-      if (typeof zoom === 'number' && zoom > 13) map.setZoom(13)
+      if (typeof zoom === 'number' && zoom < props.fitMinZoom) map.setZoom(props.fitMinZoom)
+      if (typeof zoom === 'number' && zoom > props.fitMaxZoom) map.setZoom(props.fitMaxZoom)
     }, 80)
   }
 }
@@ -232,7 +238,7 @@ async function initMap() {
     })
     map = new AMapRef.Map(mapEl.value, {
       center: [120.62, 30.92],
-      zoom: 9.2,
+      zoom: props.initialZoom,
       zooms: [7.5, 18],
       mapStyle: 'amap://styles/normal',
       viewMode: '2D',
@@ -249,7 +255,7 @@ async function initMap() {
   }
 }
 
-watch(() => [props.vehicles, props.selectedPlate], () => nextTick(renderMapData), { deep: true })
+watch(() => [props.vehicles, props.selectedPlate, props.routePoints], () => nextTick(renderMapData), { deep: true })
 
 onMounted(initMap)
 onUnmounted(() => {

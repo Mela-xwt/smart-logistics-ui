@@ -16,7 +16,7 @@ interface Conversation {
 }
 
 const store = useLogisticsStore()
-const { avatar, user } = storeToRefs(store)
+const { avatar, user, alerts, onlineCount, transitCount, pendingAlertCount } = storeToRefs(store)
 const storageKey = 'smart-logistics-chat-conversations'
 const activeStorageKey = 'smart-logistics-chat-active'
 
@@ -108,6 +108,20 @@ function loadConversation(key: string) {
   })
 }
 
+function deleteConversation(id: string, event?: MouseEvent) {
+  event?.stopPropagation()
+  conversations.value = conversations.value.filter((item) => item.id !== id)
+  if (!conversations.value.length) newConversation()
+  if (!conversations.value.some((item) => item.id === activeConversation.value)) {
+    activeConversation.value = conversations.value[0].id
+  }
+}
+
+function deleteMessage(id: number) {
+  if (!currentConversation.value) return
+  currentConversation.value.messages = currentConversation.value.messages.filter((item) => item.id !== id)
+}
+
 function answerFor(value: string) {
   if (value.includes('偏航')) return '当前共有 1 辆车发生偏航：沪A·C0291，位于 G320 国道海宁段，偏离推荐路线约 8 公里，已持续 12 分钟。建议先联系司机确认临时绕行原因。'
   if (value.includes('0291') || value.includes('到达')) return '沪A·C0291 承运运单 SH20260629001，当前预计今天 16:42 到达杭州余杭物流中心，受偏航影响可能晚到约 18 分钟。'
@@ -152,6 +166,7 @@ async function send(value = question.value) {
 }
 
 const currentSources = computed(() => [...messages.value].reverse().find((item) => item.role === 'assistant' && item.sources?.length)?.sources || [])
+const criticalAlertCount = computed(() => alerts.value.filter((item) => item.severity === 'CRITICAL' && item.status === 'PENDING').length)
 
 onMounted(async () => {
   await nextTick()
@@ -171,9 +186,12 @@ onMounted(async () => {
       <el-button type="primary" icon="Plus" size="large" @click="newConversation">新建会话</el-button>
       <p class="section-kicker">最近会话</p>
       <div class="conversation-list">
-        <button v-for="item in conversations" :key="item.id" class="conversation" :class="{ active: activeConversation === item.id }" @click="loadConversation(item.id)">
+        <div v-for="item in conversations" :key="item.id" class="conversation" :class="{ active: activeConversation === item.id }" role="button" tabindex="0" @click="loadConversation(item.id)" @keydown.enter="loadConversation(item.id)">
           <el-icon><ChatLineRound /></el-icon><span><strong>{{ item.title }}</strong><small>{{ item.updatedAt }}</small></span>
-        </button>
+          <button class="conversation-delete" type="button" title="删除会话" @click="deleteConversation(item.id, $event)">
+            <el-icon><Close /></el-icon>
+          </button>
+        </div>
       </div>
       <div class="knowledge-status"><el-icon><Collection /></el-icon><div><strong>知识库已连接</strong><span>18 份运营文档 · 326 个切片</span></div></div>
     </aside>
@@ -187,7 +205,7 @@ onMounted(async () => {
       <div ref="chatRef" class="chat-messages">
         <div v-for="message in messages" :key="message.id" class="message" :class="message.role">
           <div v-if="message.role === 'assistant'" class="assistant-avatar small"><el-icon><MagicStick /></el-icon></div>
-          <div class="bubble"><p>{{ message.content }}</p><span>{{ message.time }}</span></div>
+          <div class="bubble"><button class="message-delete" type="button" title="删除消息" @click="deleteMessage(message.id)"><el-icon><Close /></el-icon></button><p>{{ message.content }}</p><span>{{ message.time }}</span></div>
           <div v-if="message.role === 'user'" class="avatar small-avatar" :class="{ 'has-image': avatar }">
             <img v-if="avatar" :src="avatar" alt="用户头像" />
             <span v-else>{{ user?.name.slice(0, 1) || '用' }}</span>
@@ -206,7 +224,7 @@ onMounted(async () => {
     </section>
 
     <aside class="view-stack assistant-context">
-      <article class="panel context-card"><span class="section-kicker">CONTEXT</span><h3>当前业务上下文</h3><dl class="info-list"><div><dt>严重告警</dt><dd class="danger-text">1 项</dd></div><div><dt>在途车辆</dt><dd>2 辆</dd></div><div><dt>在线设备</dt><dd>4 台</dd></div><div><dt>待处理告警</dt><dd>2 项</dd></div></dl></article>
+      <article class="panel context-card"><span class="section-kicker">CONTEXT</span><h3>当前业务上下文</h3><dl class="info-list"><div><dt>严重告警</dt><dd class="danger-text">{{ criticalAlertCount }} 项</dd></div><div><dt>在途车辆</dt><dd>{{ transitCount }} 辆</dd></div><div><dt>在线设备</dt><dd>{{ onlineCount }} 台</dd></div><div><dt>待处理告警</dt><dd>{{ pendingAlertCount }} 项</dd></div></dl></article>
       <article class="panel source-card">
         <div class="source-card-tools" aria-hidden="true">
           <span class="source-dot red"></span>

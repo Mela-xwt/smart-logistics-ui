@@ -22,6 +22,7 @@ import type {
   DeviceDto,
   DeviceHeartbeat,
   DeviceStatusResult,
+  FileUploadResult,
   HealthStatus,
   KnowledgeDocument,
   KnowledgeIndexResult,
@@ -116,6 +117,14 @@ export const knowledgeApi = {
   index: (documentId: string) => apiClient.post<KnowledgeIndexResult>(`/knowledge/documents/${encode(documentId)}/index`),
   list: (params: PageQuery = {}) => apiClient.get<PageResult<KnowledgeDocument>>('/knowledge/documents', { params }),
   remove: (documentId: string) => apiClient.delete<void>(`/knowledge/documents/${encode(documentId)}`),
+}
+
+export const fileApi = {
+  uploadImage(file: File) {
+    const formData = new FormData()
+    formData.append('file', file)
+    return apiClient.upload<FileUploadResult>('/files/upload', formData)
+  },
 }
 
 export const systemApi = {

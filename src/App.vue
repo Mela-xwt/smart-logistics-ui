@@ -4,9 +4,9 @@ import type { Component } from 'vue'
 import { storeToRefs } from 'pinia'
 import { ElMessage } from 'element-plus'
 import { useLogisticsStore } from '@/stores/logistics'
-import type { UserRole } from '@/types'
+import type { NotificationItem, UserRole } from '@/types'
 import { useRoute, useRouter } from 'vue-router'
-import { imageFileToDataUrl } from '@/utils/image'
+import { fileApi } from '@/services/api'
 
 const store = useLogisticsStore()
 const route = useRoute()
@@ -19,7 +19,7 @@ const WarehouseView = defineAsyncComponent(() => import('@/views/WarehouseView.v
 const AssistantView = defineAsyncComponent(() => import('@/views/AssistantView.vue'))
 const DriverView = defineAsyncComponent(() => import('@/views/DriverView.vue'))
 
-const { user, avatar, pendingAlertCount, unreadCount, notifications } = storeToRefs(store)
+const { user, avatar, vehicles, transitCount, pendingAlertCount, unreadCount, notifications } = storeToRefs(store)
 const active = computed({
   get: () => String(route.name === 'login' ? 'overview' : route.name || 'overview'),
   set: (page: string) => { void router.push({ name: page }) },
@@ -105,7 +105,27 @@ async function logout() {
 
 function openNotifications() {
   notificationDrawer.value = true
-  store.markNotificationsRead()
+}
+
+function openNotification(item: NotificationItem) {
+  store.markNotificationRead(item.id)
+  const targetPage = item.targetPage || (item.type === 'alert' ? 'alerts' : item.type === 'command' ? 'driver' : 'overview')
+  if (availableMenus.value.some((menu) => menu.key === targetPage)) {
+    active.value = targetPage
+    notificationDrawer.value = false
+  } else {
+    ElMessage.warning('当前身份暂时没有该页面权限')
+  }
+}
+
+function closeNotification(id: string, event: MouseEvent) {
+  event.stopPropagation()
+  store.removeNotification(id)
+}
+
+function clearReadNotifications() {
+  store.removeReadNotifications()
+  ElMessage.success('已清理已读通知')
 }
 
 async function changeAvatar(event: Event) {
@@ -113,9 +133,9 @@ async function changeAvatar(event: Event) {
   const file = input.files?.[0]
   if (!file) return
   try {
-    const image = await imageFileToDataUrl(file, { maxSize: 512, quality: 0.86 })
-    store.setAvatar(image)
-    ElMessage.success('头像已更新')
+    const result = await fileApi.uploadImage(file)
+    store.setAvatar(result.url)
+    ElMessage.success('头像已上传到后端文件服务')
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '头像上传失败')
   } finally {
@@ -166,11 +186,11 @@ onUnmounted(() => window.removeEventListener('smart-logistics:auth-expired', han
         <div class="scan-line"></div>
         <div class="status-card status-card-a">
           <span>在途车辆</span>
-          <strong>286</strong>
+          <strong>{{ transitCount }}</strong>
         </div>
         <div class="status-card status-card-b">
-          <span>准点率</span>
-          <strong>98.7%</strong>
+          <span>接入车辆</span>
+          <strong>{{ vehicles.length }}</strong>
         </div>
         <div class="status-card status-card-c">
           <span>智能调度</span>
@@ -310,11 +330,24 @@ onUnmounted(() => window.removeEventListener('smart-logistics:auth-expired', han
     </main>
 
     <el-drawer v-model="notificationDrawer" title="实时通知" size="380px">
+      <div class="notification-toolbar">
+        <el-button size="small" text @click="store.markNotificationsRead()">全部已读</el-button>
+        <el-button size="small" text type="danger" @click="clearReadNotifications">清理已读</el-button>
+      </div>
       <div class="notification-list">
-        <article v-for="item in notifications" :key="item.id" :class="item.type">
+        <article
+          v-for="item in notifications"
+          :key="item.id"
+          :class="[item.type, { read: item.read }]"
+          @click="openNotification(item)"
+        >
+          <button class="notification-close" type="button" aria-label="删除通知" @click="closeNotification(item.id, $event)">
+            <el-icon><Close /></el-icon>
+          </button>
           <span class="notification-icon"><el-icon><WarningFilled v-if="item.type === 'alert'" /><Promotion v-else-if="item.type === 'command'" /><BellFilled v-else /></el-icon></span>
           <div><strong>{{ item.title }}</strong><p>{{ item.content }}</p><small>{{ item.time }}</small></div>
         </article>
+        <el-empty v-if="!notifications.length" description="暂无通知" :image-size="72" />
       </div>
     </el-drawer>
   </div>

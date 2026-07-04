@@ -373,6 +373,14 @@ export interface KnowledgeIndexResult {
   embeddingModel: string
 }
 
+export interface FileUploadResult {
+  url: string
+  fileName: string
+  originalName: string
+  size: number
+  contentType: string
+}
+
 export interface HealthStatus {
   status: string
   components?: Record<string, { status: string; details?: Record<string, unknown> }>

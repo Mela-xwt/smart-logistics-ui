@@ -35,25 +35,55 @@ function alertTone(typeValue: string) {
   return 'alert-tone-other'
 }
 
+function formatAlertTime(value: string) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+}
+
 function openAction(statusValue: 'ACKNOWLEDGED' | 'RESOLVED') {
   actionKind.value = statusValue
   Object.assign(actionForm, { resolution: '', remark: '' })
   actionDialog.value = true
 }
 
-async function update() {
+function update() {
+  if (saving.value) return
   if (!selected.value || !actionForm.remark.trim()) return ElMessage.warning('请填写处理备注')
   if (actionKind.value === 'RESOLVED' && !actionForm.resolution.trim()) return ElMessage.warning('请填写解决方案')
   saving.value = true
-  try {
-    await store.updateAlert(selected.value.id, actionKind.value, actionForm.resolution, actionForm.remark)
-    actionDialog.value = false
-    ElMessage.success(actionKind.value === 'ACKNOWLEDGED' ? '告警已确认' : '告警已关闭')
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '告警处理失败')
-  } finally {
-    saving.value = false
-  }
+  const alertId = selected.value.id
+  const nextStatus = actionKind.value
+  const resolution = actionForm.resolution
+  const remark = actionForm.remark
+  const target = alerts.value.find((item) => item.id === alertId)
+  const previousStatus = target?.status
+
+  if (target) target.status = nextStatus
+  selected.value = target || selected.value
+  actionDialog.value = false
+  saving.value = false
+  Object.assign(actionForm, { resolution: '', remark: '' })
+  ElMessage.success(nextStatus === 'ACKNOWLEDGED' ? '告警已确认，正在后台同步' : '告警已关闭，正在后台同步')
+
+  void store.updateAlert(alertId, nextStatus, resolution, remark)
+    .then(() => {
+      const updated = alerts.value.find((item) => item.id === alertId)
+      selected.value = updated || filtered.value[0] || null
+      void refreshStats()
+    })
+    .catch((error) => {
+      if (target && previousStatus) target.status = previousStatus
+      ElMessage.error(error instanceof Error ? `后台同步失败：${error.message}` : '后台同步失败')
+      void store.loadAlerts().catch(() => undefined)
+    })
+}
+
+function deleteAlert(alertId: string, event: MouseEvent) {
+  event.stopPropagation()
+  store.removeAlerts([alertId])
+  if (selected.value?.id === alertId) selected.value = filtered.value[0] || null
+  ElMessage.success('告警已删除')
 }
 
 function simulateAlert() {
@@ -73,7 +103,7 @@ async function selectAlert(item: AlertItem) {
   }
 }
 
-onMounted(async () => {
+async function refreshStats() {
   if (store.usingDemo) return
   try {
     const result = await alertApi.stats()
@@ -83,6 +113,10 @@ onMounted(async () => {
   } catch {
     // 列表仍可使用，统计接口失败时显示列表聚合结果。
   }
+}
+
+onMounted(async () => {
+  await refreshStats()
 })
 </script>
 
@@ -98,7 +132,7 @@ onMounted(async () => {
       <div class="alert-conveyor-track">
         <div class="alert-conveyor-set">
           <article class="metric-card red"><span class="box-label">CRIT</span><span class="box-barcode"></span><div class="metric-icon"><el-icon><WarningFilled /></el-icon></div><div><span>严重告警</span><strong>{{ store.usingDemo ? alerts.filter(a => a.severity === 'CRITICAL').length : stats.critical }}</strong><small>需要立即处理</small></div></article>
-          <article class="metric-card orange"><span class="box-label">TODO</span><span class="box-barcode"></span><div class="metric-icon"><el-icon><BellFilled /></el-icon></div><div><span>待处理</span><strong>{{ store.usingDemo ? alerts.filter(a => a.status === 'PENDING').length : stats.pending }}</strong><small>较昨日 -3</small></div></article>
+          <article class="metric-card orange"><span class="box-label">TODO</span><span class="box-barcode"></span><div class="metric-icon"><el-icon><BellFilled /></el-icon></div><div><span>待处理</span><strong>{{ store.usingDemo ? alerts.filter(a => a.status === 'PENDING').length : stats.pending }}</strong><small>来自当前告警列表</small></div></article>
           <article class="metric-card blue"><span class="box-label">ACK</span><span class="box-barcode"></span><div class="metric-icon"><el-icon><CircleCheckFilled /></el-icon></div><div><span>已确认</span><strong>{{ alerts.filter(a => a.status === 'ACKNOWLEDGED').length }}</strong><small>处理中</small></div></article>
           <article class="metric-card green"><span class="box-label">DONE</span><span class="box-barcode"></span><div class="metric-icon"><el-icon><Select /></el-icon></div><div><span>今日已关闭</span><strong>{{ store.usingDemo ? alerts.filter(a => a.status === 'RESOLVED').length : stats.resolved }}</strong><small>平均 18 分钟</small></div></article>
         </div>
@@ -125,11 +159,14 @@ onMounted(async () => {
         </div>
         <div class="alert-list">
           <button v-for="item in filtered" :key="item.id" :class="{ active: selected?.id === item.id }" @click="selectAlert(item)">
+            <span class="alert-row-delete" title="删除告警" @click="deleteAlert(item.id, $event)">
+              <el-icon><Close /></el-icon>
+            </span>
             <span class="severity-icon" :class="[item.severity.toLowerCase(), alertTone(item.type)]"><el-icon><Warning /></el-icon></span>
             <span class="alert-main"><strong>{{ item.title }}</strong><small>{{ item.plate }} · {{ item.location }}</small></span>
             <span class="severity-label" :class="item.severity.toLowerCase()">{{ severityText[item.severity] }}</span>
             <span class="alert-status">{{ statusText[item.status] }}</span>
-            <span class="alert-time">{{ item.createdAt }}</span>
+            <span class="alert-time">{{ formatAlertTime(item.createdAt) }}</span>
           </button>
           <el-empty v-if="!filtered.length" description="暂无符合条件的告警" :image-size="72" />
         </div>
@@ -138,7 +175,7 @@ onMounted(async () => {
       <aside v-if="selected" class="panel alert-detail">
         <div class="alert-detail-head" :class="[selected.severity.toLowerCase(), alertTone(selected.type)]">
           <span class="severity-icon" :class="[selected.severity.toLowerCase(), alertTone(selected.type)]"><el-icon><WarningFilled /></el-icon></span>
-          <div><span>{{ severityText[selected.severity] }}告警</span><h3>{{ selected.title }}</h3><small>{{ selected.id }} · {{ selected.createdAt }}</small></div>
+          <div><span>{{ severityText[selected.severity] }}告警</span><h3>{{ selected.title }}</h3><small>{{ selected.id }} · {{ formatAlertTime(selected.createdAt) }}</small></div>
         </div>
         <p class="alert-description" :class="alertTone(selected.type)">{{ selected.description }}</p>
         <dl class="info-list">
@@ -147,7 +184,6 @@ onMounted(async () => {
           <div><dt>告警类型</dt><dd>{{ selected.type }}</dd></div>
           <div><dt>当前状态</dt><dd>{{ statusText[selected.status] }}</dd></div>
         </dl>
-        <div class="mini-location" :class="alertTone(selected.type)"><div class="long-route"></div><span><el-icon><LocationFilled /></el-icon></span></div>
         <div class="recommendation"><el-icon><Opportunity /></el-icon><div><strong>处理建议</strong><p>优先确认是否为临时绕行；若 10 分钟内未回到规划路线，请下发路线调整指令。</p></div></div>
         <div v-if="selected.logs?.length" class="timeline">
           <div v-for="log in selected.logs" :key="`${log.time}-${log.action}`"><i></i><span>{{ log.time }}</span><strong>{{ log.action }}</strong><small>{{ log.operator }}</small></div>

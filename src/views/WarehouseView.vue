@@ -3,8 +3,7 @@ import { computed, reactive, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useLogisticsStore } from '@/stores/logistics'
-import { cargoApi } from '@/services/api'
-import { imageFileToDataUrl } from '@/utils/image'
+import { cargoApi, fileApi } from '@/services/api'
 
 const store = useLogisticsStore()
 const { vehicles, cargo, devices, onlineCount } = storeToRefs(store)
@@ -117,9 +116,10 @@ async function selectVehicleImage(event: Event, target: 'new' | 'edit') {
   const file = input.files?.[0]
   if (!file) return
   try {
-    const image = await imageFileToDataUrl(file, { maxSize: 1280 })
-    if (target === 'new') form.image = image
-    else editForm.image = image
+    const result = await fileApi.uploadImage(file)
+    if (target === 'new') form.image = result.url
+    else editForm.image = result.url
+    ElMessage.success('图片已上传到后端文件服务')
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '车辆图片上传失败')
   } finally {
