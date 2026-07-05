@@ -12,7 +12,7 @@ const routes = [
   { path: '/tracking', name: 'tracking', component: EmptyRoute, meta: { roles: ['SHIPPER', 'DISPATCHER', 'ADMIN'] } },
   { path: '/dispatch', name: 'dispatch', component: EmptyRoute, meta: { roles: ['DISPATCHER', 'ADMIN'] } },
   { path: '/driver', name: 'driver', component: EmptyRoute, meta: { roles: ['DRIVER', 'DISPATCHER', 'ADMIN'] } },
-  { path: '/alerts', name: 'alerts', component: EmptyRoute, meta: { roles: ['SHIPPER', 'WAREHOUSE', 'DISPATCHER', 'ADMIN'] } },
+  { path: '/alerts', name: 'alerts', component: EmptyRoute, meta: { roles: ['WAREHOUSE', 'DISPATCHER', 'ADMIN'] } },
   { path: '/warehouse', name: 'warehouse', component: EmptyRoute, meta: { roles: ['WAREHOUSE', 'ADMIN'] } },
   { path: '/assistant', name: 'assistant', component: EmptyRoute, meta: { roles: ['SHIPPER', 'DISPATCHER', 'ADMIN'] } },
   { path: '/:pathMatch(.*)*', redirect: '/overview' },

@@ -4,11 +4,12 @@ import { storeToRefs } from 'pinia'
 import { ElMessage } from 'element-plus'
 import { useLogisticsStore } from '@/stores/logistics'
 import type { Vehicle } from '@/types'
-import { fileApi, vehicleApi } from '@/services/api'
+import { fileApi, routeApi, vehicleApi } from '@/services/api'
+import type { RoutePlanResult } from '@/services/types'
 import SmartMap from '@/components/SmartMap.vue'
 
 const store = useLogisticsStore()
-const { vehicles, commands } = storeToRefs(store)
+const { vehicles, commands, cargo } = storeToRefs(store)
 const keyword = ref('')
 const status = ref('')
 const selected = ref<Vehicle | null>(vehicles.value[0] || null)
@@ -18,6 +19,9 @@ const submitting = ref(false)
 const vehicleImageInput = ref<HTMLInputElement | null>(null)
 const phoneDialogVisible = ref(false)
 const phoneDialog = reactive({ name: '', phone: '' })
+const selectedRoute = ref<RoutePlanResult | null>(null)
+const routeLoading = ref(false)
+const routeCommandLoading = ref(false)
 
 const filtered = computed(() => vehicles.value.filter((item) => {
   const matchesKeyword = !keyword.value || `${item.plate}${item.driver}`.includes(keyword.value)
@@ -26,6 +30,12 @@ const filtered = computed(() => vehicles.value.filter((item) => {
 const selectedCargoCount = computed(() => selected.value?.cargoId ? selected.value.cargoId.split('、').filter(Boolean).length : 0)
 const selectedTaskWidth = computed(() => `${Math.min(100, Math.max(8, selectedCargoCount.value * 32))}%`)
 const selectedLocationText = computed(() => locationText(selected.value))
+const selectedCargo = computed(() => {
+  if (!selected.value) return null
+  const ids = selected.value.cargoId?.split('、').filter(Boolean) || []
+  return cargo.value.find((item) => item.vehiclePlate === selected.value?.plate || ids.includes(item.id)) || null
+})
+const dispatchRoutePoints = computed(() => selectedRoute.value?.polyline || [])
 
 function coordinateText(lat?: number, lng?: number) {
   if (typeof lat !== 'number' || typeof lng !== 'number') return ''
@@ -58,6 +68,7 @@ const commandStatus = { SENT: '已发送', RECEIVED: '已接收', EXECUTED: '已
 
 async function selectVehicle(vehicle: Vehicle) {
   selected.value = vehicle
+  selectedRoute.value = null
   if (store.usingDemo) return
   try {
     const detail = await vehicleApi.detail(vehicle.plate)
@@ -76,8 +87,66 @@ async function selectVehicle(vehicle: Vehicle) {
       heartbeat: detail.updatedAt,
       cargoId: cargoIds.length ? cargoIds.join('、') : detail.cargoId,
     })
+    await planSelectedRoute(false)
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '车辆详情加载失败')
+  }
+}
+
+function selectedOriginPoint() {
+  if (!selected.value) return null
+  if (!Number.isFinite(selected.value.lat) || !Number.isFinite(selected.value.lng)) return null
+  return { lat: selected.value.lat, lng: selected.value.lng }
+}
+
+function selectedDestinationPoint() {
+  const item = selectedCargo.value
+  if (!item) return null
+  if (typeof item.destinationLat !== 'number' || typeof item.destinationLng !== 'number') return null
+  if (!Number.isFinite(item.destinationLat) || !Number.isFinite(item.destinationLng)) return null
+  return { lat: item.destinationLat, lng: item.destinationLng }
+}
+
+async function planSelectedRoute(showMessage = true) {
+  if (!selected.value) return
+  const origin = selectedOriginPoint()
+  const destination = selectedDestinationPoint()
+  if (!origin || !destination) {
+    if (showMessage) ElMessage.warning('当前车辆或绑定运单缺少坐标，暂时不能规划路线')
+    return
+  }
+  routeLoading.value = true
+  try {
+    selectedRoute.value = await routeApi.truckPlan({
+      mode: 'TRUCK',
+      origin,
+      destination,
+      plate: selected.value.plate,
+    })
+    if (showMessage) ElMessage.success('路线规划完成')
+  } catch (error) {
+    if (showMessage) ElMessage.error(error instanceof Error ? error.message : '路线规划失败')
+  } finally {
+    routeLoading.value = false
+  }
+}
+
+async function sendSelectedRoute() {
+  if (!selected.value) return
+  if (!selectedRoute.value) await planSelectedRoute(false)
+  if (!selectedRoute.value) return ElMessage.warning('请先规划路线')
+  routeCommandLoading.value = true
+  try {
+    await store.issueCommand(
+      selected.value.plate,
+      'REROUTE',
+      `请按新路线行驶：预计 ${selectedRoute.value.distanceKm.toFixed(1)} km，约 ${selectedRoute.value.durationMinutes.toFixed(0)} 分钟`,
+    )
+    ElMessage.success('新路线已下发至车载终端')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '新路线下发失败')
+  } finally {
+    routeCommandLoading.value = false
   }
 }
 
@@ -129,7 +198,7 @@ async function uploadVehicleImage(event: Event) {
         <div><span class="section-kicker">REAL-TIME FLEET</span><h3>车辆实时态势</h3></div>
         <span class="live-text"><i></i>高德地图控件</span>
       </div>
-      <SmartMap :vehicles="vehicles" :selected-plate="selected?.plate" height="580px" tooltip-style="compact" @select="selectVehicle" />
+      <SmartMap :vehicles="vehicles" :selected-plate="selected?.plate" :route-points="dispatchRoutePoints" height="580px" tooltip-style="compact" @select="selectVehicle" />
     </section>
 
     <aside v-if="selected" class="panel vehicle-detail">
@@ -152,6 +221,16 @@ async function uploadVehicleImage(event: Event) {
         <div><span>绑定运单</span><strong>{{ selected.cargoId || '暂无' }}</strong></div>
       </div>
       <div class="detail-route"><span>当前任务</span><strong>{{ selectedCargoCount }} 单</strong><div><i :style="{ width: selectedTaskWidth }"></i></div><small>{{ selected.cargoId || '暂无绑定运单' }}</small></div>
+      <div class="detail-route dispatch-route-plan">
+        <span>规划路线</span>
+        <strong>{{ selectedRoute ? `${selectedRoute.distanceKm.toFixed(1)} km · ${selectedRoute.durationMinutes.toFixed(0)} 分钟` : '暂未规划' }}</strong>
+        <div><i :style="{ width: selectedRoute ? '100%' : '8%' }"></i></div>
+        <small>{{ selectedCargo?.destination || '请选择绑定了运单的车辆' }}</small>
+      </div>
+      <div class="quick-create-actions">
+        <el-button :loading="routeLoading" @click="planSelectedRoute()">规划路线</el-button>
+        <el-button type="primary" :loading="routeCommandLoading" @click="sendSelectedRoute">下发新路线</el-button>
+      </div>
       <button class="dispatch-push-button primary" type="button" @click="dialogVisible = true">
         <span class="push-shadow"></span>
         <span class="push-edge"></span>

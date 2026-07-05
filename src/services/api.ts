@@ -2,9 +2,20 @@ import { apiClient } from './http'
 import { tokenManager } from './token'
 import type {
   ActiveVehicleTask,
+  AddressChangeApproveRequest,
+  AddressChangeCreateRequest,
+  AddressChangeHistory,
+  AddressChangeImpactRequest,
+  AddressChangeImpactResult,
+  AddressChangeRecord,
+  AddressChangeRejectRequest,
   AlertDto,
   AlertListQuery,
   AlertStats,
+  AmapAddress,
+  AmapGeocodeRequest,
+  AmapInputTip,
+  AmapRegeoRequest,
   AssistantChatRequest,
   AssistantChatResponse,
   AssistantMessage,
@@ -19,19 +30,40 @@ import type {
   CommandDto,
   CreateCargoRequest,
   CreateVehicleRequest,
+  DelayPrediction,
+  DeviationCheckRequest,
+  DeviationCheckResult,
   DeviceDto,
   DeviceHeartbeat,
   DeviceStatusResult,
+  DriverConfirmRequest,
+  DriverRatingCreateRequest,
+  DriverRatingResult,
+  DriverRatingSummary,
+  ExceptionSummary,
   FileUploadResult,
   HealthStatus,
   KnowledgeDocument,
   KnowledgeIndexResult,
   LoginRequest,
   LoginResponse,
+  OrderDriverRatingResult,
   PageQuery,
   PageResult,
+  RerouteSuggestionRequest,
+  RerouteSuggestionResult,
+  RiskScore,
+  RoutePlanRequest,
+  RoutePlanResult,
   SendCommandRequest,
+  StatusVerifyRequest,
+  StatusVerifyResult,
+  TrajectoryCorrectRequest,
+  TrajectoryCorrectResult,
   TrajectoryQuery,
+  UnloadAddressAbnormalRequest,
+  UnloadAddressConfirmRequest,
+  UnloadAddressSuggestionsResult,
   UpdateCargoStatusRequest,
   UpdateVehicleRequest,
   UserProfile,
@@ -83,6 +115,63 @@ export const cargoApi = {
   trajectory: (cargoId: string, params: TrajectoryQuery = {}) => apiClient.get<CargoTrajectory>(`/cargo/${encode(cargoId)}/trajectory`, { params }),
   eta: (cargoId: string) => apiClient.get<CargoEta>(`/cargo/${encode(cargoId)}/eta`),
   timeline: (cargoId: string) => apiClient.get<CargoTimeline>(`/cargo/${encode(cargoId)}/timeline`),
+}
+
+export const amapApi = {
+  inputTips: (keywords: string, city?: string) => apiClient.get<AmapInputTip[]>('/amap/input-tips', { params: { keywords, city } }),
+  geocode: (payload: AmapGeocodeRequest) => apiClient.post<AmapAddress, AmapGeocodeRequest>('/amap/geocode', payload),
+  regeo: (payload: AmapRegeoRequest) => apiClient.post<AmapAddress, AmapRegeoRequest>('/amap/regeo', payload),
+}
+
+export const routeApi = {
+  plan: (payload: RoutePlanRequest) => apiClient.post<RoutePlanResult, RoutePlanRequest>('/routes/plan', payload),
+  truckPlan: (payload: RoutePlanRequest) => apiClient.post<RoutePlanResult, RoutePlanRequest>('/routes/truck-plan', payload),
+  replan: (payload: RoutePlanRequest) => apiClient.post<RoutePlanResult, RoutePlanRequest>('/routes/replan', payload),
+  checkDeviation: (payload: DeviationCheckRequest) => apiClient.post<DeviationCheckResult, DeviationCheckRequest>('/routes/deviation/check', payload),
+  rerouteSuggestion: (payload: RerouteSuggestionRequest) => apiClient.post<RerouteSuggestionResult, RerouteSuggestionRequest>('/routes/reroute-suggestion', payload),
+  correctTrajectory: (payload: TrajectoryCorrectRequest) => apiClient.post<TrajectoryCorrectResult, TrajectoryCorrectRequest>('/trajectory/correct', payload),
+}
+
+export const orderExtensionApi = {
+  addressChangeImpact: (orderId: string, payload: AddressChangeImpactRequest) =>
+    apiClient.post<AddressChangeImpactResult, AddressChangeImpactRequest>(`/orders/${encode(orderId)}/address-change-impact`, payload),
+  createAddressChange: (orderId: string, payload: AddressChangeCreateRequest) =>
+    apiClient.post<AddressChangeRecord, AddressChangeCreateRequest>(`/orders/${encode(orderId)}/address-change-requests`, payload),
+  addressChangeHistory: (orderId: string) =>
+    apiClient.get<AddressChangeHistory>(`/orders/${encode(orderId)}/address-change-history`),
+  delayPrediction: (orderId: string) =>
+    apiClient.get<DelayPrediction>(`/orders/${encode(orderId)}/delay-prediction`),
+  riskScore: (orderId: string) =>
+    apiClient.get<RiskScore>(`/orders/${encode(orderId)}/risk-score`),
+  verifyStatus: (orderId: string, payload: StatusVerifyRequest) =>
+    apiClient.post<StatusVerifyResult, StatusVerifyRequest>(`/orders/${encode(orderId)}/status/verify`, payload),
+  exceptionSummary: (orderId: string) =>
+    apiClient.get<ExceptionSummary>(`/orders/${encode(orderId)}/exception-summary`),
+  unloadAddressSuggestions: (orderId: string) =>
+    apiClient.get<UnloadAddressSuggestionsResult>(`/orders/${encode(orderId)}/unload-address-suggestions`),
+  confirmUnloadAddress: (orderId: string, payload: UnloadAddressConfirmRequest) =>
+    apiClient.post<AddressChangeRecord, UnloadAddressConfirmRequest>(`/orders/${encode(orderId)}/unload-address/confirm`, payload),
+  reportUnloadAddressAbnormal: (orderId: string, payload: UnloadAddressAbnormalRequest) =>
+    apiClient.post<AddressChangeRecord, UnloadAddressAbnormalRequest>(`/orders/${encode(orderId)}/unload-address/abnormal`, payload),
+  submitDriverRating: (orderId: string, payload: DriverRatingCreateRequest) =>
+    apiClient.post<DriverRatingResult, DriverRatingCreateRequest>(`/orders/${encode(orderId)}/driver-rating`, payload),
+  driverRating: (orderId: string) =>
+    apiClient.get<OrderDriverRatingResult>(`/orders/${encode(orderId)}/driver-rating`),
+}
+
+export const addressChangeApi = {
+  detail: (requestId: string) => apiClient.get<AddressChangeRecord>(`/address-change-requests/${encode(requestId)}`),
+  approve: (requestId: string, payload: AddressChangeApproveRequest = {}) =>
+    apiClient.post<AddressChangeRecord, AddressChangeApproveRequest>(`/address-change-requests/${encode(requestId)}/approve`, payload),
+  reject: (requestId: string, payload: AddressChangeRejectRequest) =>
+    apiClient.post<AddressChangeRecord, AddressChangeRejectRequest>(`/address-change-requests/${encode(requestId)}/reject`, payload),
+  driverConfirm: (requestId: string, payload: DriverConfirmRequest) =>
+    apiClient.post<AddressChangeRecord, DriverConfirmRequest>(`/address-change-requests/${encode(requestId)}/driver-confirm`, payload),
+}
+
+export const driverApi = {
+  ratingSummary: (driverId: string) => apiClient.get<DriverRatingSummary>(`/drivers/${encode(driverId)}/rating-summary`),
+  ratings: (driverId: string, params: PageQuery = {}) => apiClient.get<PageResult<DriverRatingResult>>(`/drivers/${encode(driverId)}/ratings`, { params }),
 }
 
 export const alertApi = {

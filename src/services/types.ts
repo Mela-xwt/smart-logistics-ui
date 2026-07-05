@@ -32,6 +32,343 @@ export interface GeoPoint {
   lng: number
 }
 
+export type RoutePlanMode = 'DRIVING' | 'TRUCK' | string
+
+export interface AmapInputTip {
+  name: string
+  district?: string
+  address?: string
+  adcode?: string
+  lng?: number
+  lat?: number
+}
+
+export interface AmapAddress {
+  formattedAddress: string
+  province?: string
+  city?: string
+  district?: string
+  road?: string
+  poiName?: string
+  level?: string
+  adcode?: string
+  lng?: number
+  lat?: number
+  source?: string
+}
+
+export interface AmapGeocodeRequest {
+  address: string
+  city?: string
+}
+
+export interface AmapRegeoRequest extends GeoPoint {}
+
+export interface TruckInfo {
+  plate?: string
+  size?: string
+  heightMeters?: number
+  widthMeters?: number
+  loadWeightTons?: number
+  totalWeightTons?: number
+  axis?: number
+}
+
+export interface RouteStep {
+  instruction: string
+  roadName?: string
+  distanceMeters: number
+  durationSeconds: number
+  distanceKm: number
+  durationMinutes: number
+}
+
+export interface RoutePlanRequest {
+  mode?: RoutePlanMode
+  origin: GeoPoint
+  destination: GeoPoint
+  waypoints?: GeoPoint[]
+  strategy?: string
+  plate?: string
+  truck?: TruckInfo
+  vehicle?: TruckInfo
+}
+
+export interface RoutePlanResult {
+  routeId: string
+  routeType: string
+  distanceMeters: number
+  durationSeconds: number
+  distanceKm: number
+  durationMinutes: number
+  tolls?: number
+  tollCost?: number
+  trafficLights?: number
+  restriction?: string
+  restrictionWarnings?: string[]
+  polyline: GeoPoint[]
+  steps: RouteStep[]
+  source?: string
+}
+
+export interface GpsCorrectPoint extends GeoPoint {
+  time?: string
+  speed?: number
+  heading?: number
+  accuracy?: number
+}
+
+export interface TrajectoryCorrectRequest {
+  cargoId?: string
+  vehiclePlate?: string
+  points: GpsCorrectPoint[]
+}
+
+export interface TrajectoryCorrectResult {
+  cargoId?: string
+  vehiclePlate?: string
+  rawPointCount: number
+  correctedPointCount: number
+  correctedPoints: GeoPoint[]
+  source: string
+  correctedAt: string
+}
+
+export interface DeviationCheckRequest {
+  cargoId?: string
+  vehiclePlate?: string
+  currentLocation: GeoPoint
+  routePolyline: GeoPoint[]
+  thresholdKm?: number
+}
+
+export interface DeviationCheckResult {
+  cargoId?: string
+  vehiclePlate?: string
+  deviated: boolean
+  distanceToRouteKm: number
+  thresholdKm: number
+  level: string
+  suggestion: string
+  checkedAt: string
+}
+
+export interface RerouteSuggestionRequest {
+  cargoId?: string
+  vehiclePlate?: string
+  plate?: string
+  currentLocation: GeoPoint
+  destination: GeoPoint
+  strategy?: string
+}
+
+export interface RerouteSuggestionResult {
+  cargoId?: string
+  vehiclePlate?: string
+  route: RoutePlanResult
+  commandType: string
+  message: string
+  createdAt: string
+}
+
+export interface AddressPayload extends GeoPoint {
+  province?: string
+  city?: string
+  district?: string
+  detail: string
+}
+
+export interface AddressChangeImpactRequest {
+  newAddress: AddressPayload
+}
+
+export interface AddressChangeImpactResult {
+  orderId: string
+  currentStatus?: string
+  canChange: boolean
+  impactLevel: string
+  oldAddress?: string
+  newAddress: string
+  extraDistanceKm: number
+  estimatedDelayMinutes: number
+  extraCost: number
+  needDispatcherReview: boolean
+  needDriverConfirm: boolean
+  affectedResources: string[]
+  warnings: string[]
+  route?: RoutePlanResult
+}
+
+export interface AddressChangeCreateRequest {
+  newAddress: AddressPayload
+  contactName?: string
+  contactPhone?: string
+  reason?: string
+}
+
+export interface AddressChangeLog {
+  action: string
+  operatorRole?: string
+  remark?: string
+  createdAt?: string
+}
+
+export interface AddressChangeRecord {
+  requestId: string
+  orderId: string
+  oldAddress?: string
+  newAddress: string
+  status: string
+  impactLevel?: string
+  extraDistanceKm?: number
+  estimatedDelayMinutes?: number
+  extraCost?: number
+  needDispatcherReview?: boolean
+  needDriverConfirm?: boolean
+  createdAt?: string
+  logs?: AddressChangeLog[]
+  message?: string
+}
+
+export interface AddressChangeHistory {
+  orderId: string
+  requests: AddressChangeRecord[]
+}
+
+export interface AddressChangeApproveRequest {
+  remark?: string
+  notifyDriver?: boolean
+  recalculateRoute?: boolean
+}
+
+export interface AddressChangeRejectRequest {
+  reason?: string
+  suggestion?: string
+}
+
+export interface DriverConfirmRequest {
+  confirmed: boolean
+  remark?: string
+}
+
+export interface DelayPrediction {
+  orderId: string
+  plannedArriveAt?: string
+  estimatedArriveAt?: string
+  delayStatus: string
+  delayMinutes: number
+  reasons: string[]
+}
+
+export interface RiskScoreFactor {
+  name: string
+  value?: unknown
+  impact: number
+}
+
+export interface RiskScore {
+  orderId: string
+  score: number
+  level: string
+  factors: RiskScoreFactor[]
+  suggestion: string
+}
+
+export interface StatusVerifyRequest {
+  reportedStatus: string
+  reportLocation: GeoPoint
+}
+
+export interface StatusVerifyResult {
+  credible: boolean
+  confidence: number
+  level: string
+  distanceToDestinationKm: number
+  reason: string
+  suggestion: string
+}
+
+export interface ExceptionSummary {
+  orderId: string
+  hasException: boolean
+  level: string
+  summary: string
+  events: Array<Record<string, unknown>>
+}
+
+export interface UnloadAddressSuggestion {
+  source: string
+  address: string
+  lng?: number
+  lat?: number
+  confidence: number
+  reason: string
+}
+
+export interface UnloadAddressSuggestionsResult {
+  orderId: string
+  currentAddress: {
+    detail: string
+    lng?: number
+    lat?: number
+  }
+  confidence: number
+  suggestions: UnloadAddressSuggestion[]
+}
+
+export interface UnloadAddressConfirmRequest extends GeoPoint {
+  address: string
+  remark?: string
+}
+
+export interface UnloadAddressAbnormalRequest {
+  type: string
+  description?: string
+  lng?: number
+  lat?: number
+  photos?: string[]
+}
+
+export interface DriverRatingDimensions {
+  punctuality?: number
+  serviceAttitude?: number
+  cargoIntegrity?: number
+  communication?: number
+}
+
+export interface DriverRatingCreateRequest {
+  driverId?: string
+  score: number
+  dimensions?: DriverRatingDimensions
+  tags?: string[]
+  comment?: string
+}
+
+export interface DriverRatingResult {
+  ratingId: string
+  orderId: string
+  driverId: string
+  plate?: string
+  score: number
+  dimensions?: DriverRatingDimensions
+  tags?: string[]
+  comment?: string
+  createdAt?: string
+}
+
+export interface OrderDriverRatingResult {
+  rated: boolean
+  rating?: DriverRatingResult
+}
+
+export interface DriverRatingSummary {
+  driverId: string
+  averageScore: number
+  ratingCount: number
+  dimensions?: DriverRatingDimensions
+  tags?: Array<{ name: string; count: number }>
+}
+
 export interface VehiclePosition extends GeoPoint {
   speed: number
   heading: number

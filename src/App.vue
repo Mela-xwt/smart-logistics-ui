@@ -62,7 +62,7 @@ const menus = [
   { key: 'tracking', label: '货物追踪', icon: 'Location', roles: ['SHIPPER', 'DISPATCHER', 'ADMIN'] },
   { key: 'dispatch', label: '车辆调度', icon: 'Van', roles: ['DISPATCHER', 'ADMIN'] },
   { key: 'driver', label: '司机任务', icon: 'Guide', roles: ['DRIVER', 'DISPATCHER', 'ADMIN'] },
-  { key: 'alerts', label: '告警中心', icon: 'Warning', roles: ['SHIPPER', 'WAREHOUSE', 'DISPATCHER', 'ADMIN'] },
+  { key: 'alerts', label: '告警中心', icon: 'Warning', roles: ['WAREHOUSE', 'DISPATCHER', 'ADMIN'] },
   { key: 'warehouse', label: '仓储管理', icon: 'Box', roles: ['WAREHOUSE', 'ADMIN'] },
   { key: 'assistant', label: '智能问答', icon: 'ChatDotRound', roles: ['SHIPPER', 'DISPATCHER', 'ADMIN'] },
 ]
