@@ -1,5 +1,19 @@
 # 智慧物流 IoT 前端
 
+## 首次克隆与 Git LFS
+
+本项目的 ActiveTheory 场景视频使用 Git LFS 管理。首次克隆前请先安装 [Git LFS](https://git-lfs.com/)，并执行：
+
+```bash
+git lfs install
+git clone https://github.com/Mela-xwt/smart-logistics-ui.git
+cd smart-logistics-ui
+git lfs pull
+npm install
+npm run dev
+```
+
+如果没有执行 `git lfs install` 和 `git lfs pull`，仓库中的 MP4 文件可能只是 LFS 指针文本，导航页视频将无法正常播放。
 基于 Vue 3 + Vite + TypeScript + Element Plus + Leaflet + ECharts + Axios + Pinia + Vue Router + WebSocket 的智慧物流工作台。
 
 ## 功能覆盖
