@@ -57,12 +57,12 @@ export const useLogisticsStore = defineStore('logistics', () => {
   const error = ref('')
   const realtimeState = ref<ConnectionState>('idle')
   const avatar = ref(localStorage.getItem('smart-logistics-avatar') || '')
-  const savedRole = (localStorage.getItem('smart-logistics-role') || 'DISPATCHER') as UserRole
+  const savedRole = (sessionStorage.getItem('smart-logistics-role') || 'DISPATCHER') as UserRole
   const savedApiUser = tokenManager.getUser()
   const user = ref<{ name: string; role: UserRole; roleLabel: string } | null>(
     savedApiUser
       ? { name: savedApiUser.name, role: savedApiUser.role, roleLabel: roleLabels[savedApiUser.role] }
-      : localStorage.getItem('smart-logistics-token')
+      : sessionStorage.getItem('smart-logistics-token')
         ? { name: '林若晨', role: savedRole, roleLabel: roleLabels[savedRole] }
         : null,
   )
@@ -136,7 +136,7 @@ export const useLogisticsStore = defineStore('logistics', () => {
     }, {})
     vehicles.value.forEach((vehicle) => {
       const bound = cargosByPlate[vehicle.plate]
-      vehicle.cargoId = bound?.length ? bound.join('、') : vehicle.cargoId
+      vehicle.cargoId = bound?.length ? bound.join(', ') : undefined
     })
   }
 
@@ -216,12 +216,25 @@ export const useLogisticsStore = defineStore('logistics', () => {
   async function login(username: string, password: string, role: UserRole = 'DISPATCHER') {
     error.value = ''
     if (usingDemo.value) {
-      localStorage.setItem('smart-logistics-token', 'demo-token')
-      localStorage.setItem('smart-logistics-role', role)
+      sessionStorage.setItem('smart-logistics-token', 'demo-token')
+      sessionStorage.setItem('smart-logistics-role', role)
       user.value = { name: username || '林若晨', role, roleLabel: roleLabels[role] }
       return
     }
     const result = await authApi.login({ username, password })
+    setApiUser(result.user)
+    await initialize()
+  }
+
+  async function loginWithFace(image: Blob, role: UserRole = 'DISPATCHER') {
+    error.value = ''
+    if (usingDemo.value) {
+      sessionStorage.setItem('smart-logistics-token', 'demo-token')
+      sessionStorage.setItem('smart-logistics-role', role)
+      user.value = { name: '人脸识别用户', role, roleLabel: roleLabels[role] }
+      return
+    }
+    const result = await authApi.faceLogin(image)
     setApiUser(result.user)
     await initialize()
   }
@@ -236,14 +249,14 @@ export const useLogisticsStore = defineStore('logistics', () => {
     if (!usingDemo.value && tokenManager.getAccessToken()) {
       try { await authApi.logout() } catch { tokenManager.clear() }
     }
-    localStorage.removeItem('smart-logistics-token')
-    localStorage.removeItem('smart-logistics-role')
+    sessionStorage.removeItem('smart-logistics-token')
+    sessionStorage.removeItem('smart-logistics-role')
     user.value = null
   }
 
   function switchRole(role: UserRole) {
     if (!user.value) return
-    localStorage.setItem('smart-logistics-role', role)
+    sessionStorage.setItem('smart-logistics-role', role)
     user.value = { ...user.value, role, roleLabel: roleLabels[role] }
   }
 
@@ -343,43 +356,42 @@ export const useLogisticsStore = defineStore('logistics', () => {
   }
 
   async function bindCargo(cargoId: string, plate: string) {
+    const applyLocalBinding = () => {
+      const item = cargo.value.find((entry) => entry.id === cargoId)
+      const vehicle = vehicles.value.find((entry) => entry.plate === plate)
+      if (item) {
+        item.vehiclePlate = plate
+        item.vehicleId = vehicle?.id
+        item.status = 'IN_TRANSIT'
+      }
+      syncVehicleCargoBindings()
+    }
+
     if (!usingDemo.value) {
       const vehicle = vehicles.value.find((entry) => entry.plate === plate)
       const vehicleId = vehicle?.id || (await vehicleApi.detail(plate)).id
       await cargoApi.bind(cargoId, vehicleId)
-      await Promise.all([loadVehicles(), loadCargo()])
+      applyLocalBinding()
       return
     }
-    const item = cargo.value.find((entry) => entry.id === cargoId)
-    const vehicle = vehicles.value.find((entry) => entry.plate === plate)
-    if (item) {
-      if (item.vehiclePlate) {
-        const oldVehicle = vehicles.value.find((entry) => entry.plate === item.vehiclePlate)
-        if (oldVehicle) oldVehicle.cargoId = undefined
-      }
-      item.vehiclePlate = plate
-      item.status = 'IN_TRANSIT'
-    }
-    if (vehicle) {
-      if (vehicle.cargoId && vehicle.cargoId !== cargoId) {
-        const oldCargo = cargo.value.find((entry) => entry.id === vehicle.cargoId)
-        if (oldCargo) oldCargo.vehiclePlate = undefined
-      }
-      vehicle.cargoId = cargoId
-    }
+    applyLocalBinding()
   }
 
   async function unbindCargo(cargoId: string) {
+    const applyLocalUnbind = () => {
+      const item = cargo.value.find((entry) => entry.id === cargoId)
+      if (!item?.vehiclePlate) return
+      item.vehiclePlate = undefined
+      item.vehicleId = undefined
+      syncVehicleCargoBindings()
+    }
+
     if (!usingDemo.value) {
       await cargoApi.unbind(cargoId)
-      await Promise.all([loadVehicles(), loadCargo()])
+      applyLocalUnbind()
       return
     }
-    const item = cargo.value.find((entry) => entry.id === cargoId)
-    if (!item?.vehiclePlate) return
-    const vehicle = vehicles.value.find((entry) => entry.plate === item.vehiclePlate)
-    if (vehicle) vehicle.cargoId = undefined
-    item.vehiclePlate = undefined
+    applyLocalUnbind()
   }
 
   async function updateCargoStatus(cargoId: string, status: Cargo['status'], remark = '') {
@@ -692,6 +704,7 @@ export const useLogisticsStore = defineStore('logistics', () => {
     loadAlerts,
     loadDevices,
     login,
+    loginWithFace,
     logout,
     switchRole,
     setAvatar,

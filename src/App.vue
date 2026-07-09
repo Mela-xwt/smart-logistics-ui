@@ -7,26 +7,32 @@ import { useLogisticsStore } from '@/stores/logistics'
 import type { NotificationItem, UserRole } from '@/types'
 import { useRoute, useRouter } from 'vue-router'
 import { fileApi } from '@/services/api'
+import LoginPortal from '@/components/LoginPortal.vue'
+import SpatialAtmosphere from '@/components/SpatialAtmosphere.vue'
 
 const store = useLogisticsStore()
 const route = useRoute()
 const router = useRouter()
-const OverviewView = defineAsyncComponent(() => import('@/views/OverviewView.vue'))
+const loadOverviewView = () => import('@/views/OverviewView.vue')
+const OverviewView = defineAsyncComponent(loadOverviewView)
 const TrackingView = defineAsyncComponent(() => import('@/views/TrackingView.vue'))
 const DispatchView = defineAsyncComponent(() => import('@/views/DispatchView.vue'))
 const AlertsView = defineAsyncComponent(() => import('@/views/AlertsView.vue'))
 const WarehouseView = defineAsyncComponent(() => import('@/views/WarehouseView.vue'))
 const AssistantView = defineAsyncComponent(() => import('@/views/AssistantView.vue'))
 const DriverView = defineAsyncComponent(() => import('@/views/DriverView.vue'))
+const PersonnelView = defineAsyncComponent(() => import('@/views/PersonnelView.vue'))
+const PortalView = defineAsyncComponent(() => import('@/views/PortalView.vue'))
 
 const { user, avatar, vehicles, transitCount, pendingAlertCount, unreadCount, notifications } = storeToRefs(store)
 const active = computed({
-  get: () => String(route.name === 'login' ? 'overview' : route.name || 'overview'),
+  get: () => String(route.name || 'portal'),
   set: (page: string) => { void router.push({ name: page }) },
 })
 const collapsed = ref(false)
 const notificationDrawer = ref(false)
 const loginLoading = ref(false)
+const loginTransitioning = ref(false)
 const avatarInput = ref<HTMLInputElement | null>(null)
 const loginForm = reactive<{ username: string; password: string; role: UserRole }>({
   username: 'dispatcher',
@@ -61,10 +67,11 @@ const menus = [
   { key: 'overview', label: '运营总览', icon: 'DataBoard', roles: ['SHIPPER', 'WAREHOUSE', 'DISPATCHER', 'DRIVER', 'ADMIN'] },
   { key: 'tracking', label: '货物追踪', icon: 'Location', roles: ['SHIPPER', 'DISPATCHER', 'ADMIN'] },
   { key: 'dispatch', label: '车辆调度', icon: 'Van', roles: ['DISPATCHER', 'ADMIN'] },
+  { key: 'personnel', label: '人员管理', icon: 'UserFilled', roles: ['DISPATCHER', 'ADMIN'] },
   { key: 'driver', label: '司机任务', icon: 'Guide', roles: ['DRIVER', 'DISPATCHER', 'ADMIN'] },
   { key: 'alerts', label: '告警中心', icon: 'Warning', roles: ['WAREHOUSE', 'DISPATCHER', 'ADMIN'] },
-  { key: 'warehouse', label: '仓储管理', icon: 'Box', roles: ['WAREHOUSE', 'ADMIN'] },
-  { key: 'assistant', label: '智能问答', icon: 'ChatDotRound', roles: ['SHIPPER', 'DISPATCHER', 'ADMIN'] },
+  { key: 'warehouse', label: '仓库管理', icon: 'Box', roles: ['WAREHOUSE', 'ADMIN'] },
+  { key: 'assistant', label: '智能问答', icon: 'ChatDotRound', roles: ['SHIPPER', 'WAREHOUSE', 'DISPATCHER', 'DRIVER', 'ADMIN'] },
 ]
 const availableMenus = computed(() => menus.filter((item) => user.value && item.roles.includes(user.value.role)))
 
@@ -72,20 +79,25 @@ const pageMap: Record<string, Component> = {
   overview: OverviewView,
   tracking: TrackingView,
   dispatch: DispatchView,
+  personnel: PersonnelView,
   alerts: AlertsView,
   warehouse: WarehouseView,
   assistant: AssistantView,
   driver: DriverView,
+  portal: PortalView,
 }
 
-const pageTitle = computed(() => menus.find((item) => item.key === active.value)?.label || '运营总览')
+const pageTitle = computed(() => active.value === 'portal' ? '导航窗口' : menus.find((item) => item.key === active.value)?.label || '运营总览')
+const liveStatusText = computed(() => {
+  if (store.usingDemo) return '演示数据模式'
+  return store.realtimeState === 'open' ? '实时连接正常' : '实时连接恢复中'
+})
 
 async function enterPlatform() {
   loginLoading.value = true
   try {
     await store.login(loginForm.username, loginForm.password, loginForm.role)
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/overview'
-    await router.push(redirect)
+    await router.push('/portal')
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '登录失败，请检查账号或服务地址')
   } finally {
@@ -95,7 +107,7 @@ async function enterPlatform() {
 
 function changeRole(role: UserRole) {
   store.switchRole(role)
-  if (!availableMenus.value.some((item) => item.key === active.value)) active.value = 'overview'
+  if (active.value !== 'portal' && !availableMenus.value.some((item) => item.key === active.value)) active.value = 'portal'
 }
 
 async function logout() {
@@ -145,8 +157,12 @@ async function changeAvatar(event: Event) {
 
 function resetDemo() {
   store.resetDemoData()
-  active.value = 'overview'
+  active.value = 'portal'
   ElMessage.success('演示数据已恢复为初始状态')
+}
+
+function backToPortal() {
+  active.value = 'portal'
 }
 
 async function handleAuthExpired() {
@@ -158,12 +174,18 @@ async function handleAuthExpired() {
 onMounted(() => {
   window.addEventListener('smart-logistics:auth-expired', handleAuthExpired)
   if (store.user) void store.initialize().catch(() => ElMessage.error(store.error))
+  window.setTimeout(() => { void loadOverviewView() }, 250)
 })
 onUnmounted(() => window.removeEventListener('smart-logistics:auth-expired', handleAuthExpired))
 </script>
 
 <template>
-  <div v-if="!user" class="login-page">
+  <LoginPortal
+    v-if="active === 'login' || !user || loginTransitioning"
+    @transition-start="loginTransitioning = true"
+    @transition-end="loginTransitioning = false"
+  />
+  <div v-if="false" class="login-page">
     <div class="login-ambient ambient-one"></div>
     <div class="login-ambient ambient-two"></div>
 
@@ -250,8 +272,9 @@ onUnmounted(() => window.removeEventListener('smart-logistics:auth-expired', han
     </section>
   </div>
 
-  <div v-else class="app-shell" :class="{ collapsed }">
-    <aside class="sidebar">
+  <div v-if="user && active !== 'login'" class="app-shell" :class="[{ collapsed, 'canvas-mode': active === 'portal', 'portal-mode': active === 'portal', 'content-mode': active !== 'portal' }, `page-${active}`]">
+    <SpatialAtmosphere v-if="active !== 'overview' && active !== 'portal'" />
+    <aside v-if="false" class="sidebar">
       <div class="brand">
         <div class="brand-mark"><el-icon><Van /></el-icon></div>
         <div class="brand-copy">
@@ -285,41 +308,16 @@ onUnmounted(() => window.removeEventListener('smart-logistics:auth-expired', han
     </aside>
 
     <main class="workspace">
-      <header class="topbar">
+      <header v-if="active !== 'portal'" class="topbar">
         <div>
           <p class="eyebrow">LIVE LOGISTICS COMMAND CENTER</p>
           <h1>{{ pageTitle }}</h1>
         </div>
         <div class="topbar-actions">
-          <div class="live-pill"><i></i>{{ store.usingDemo ? '演示数据模式' : store.realtimeState === 'open' ? '实时连接正常' : '实时连接恢复中' }}</div>
-          <button class="icon-button" title="消息通知" data-testid="notification-button" @click="openNotifications">
-            <el-icon><Bell /></el-icon><b v-if="unreadCount">{{ unreadCount }}</b>
+          <button class="portal-return-button" type="button" @click="backToPortal">
+            返回导航窗口
           </button>
-          <el-dropdown>
-            <div class="user-chip">
-              <div class="avatar" :class="{ 'has-image': avatar }">
-                <img v-if="avatar" :src="avatar" alt="用户头像" />
-                <span v-else>{{ user.name.slice(0, 1) }}</span>
-              </div>
-              <div><strong>{{ user.name }}</strong><span>{{ user.roleLabel }}</span></div>
-              <el-icon><ArrowDown /></el-icon>
-            </div>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item icon="Picture" @click="avatarInput?.click()">更换头像</el-dropdown-item>
-                <template v-if="store.usingDemo">
-                  <el-dropdown-item @click="changeRole('SHIPPER')">切换为货主</el-dropdown-item>
-                  <el-dropdown-item @click="changeRole('WAREHOUSE')">切换为仓管</el-dropdown-item>
-                  <el-dropdown-item @click="changeRole('DISPATCHER')">切换为调度员</el-dropdown-item>
-                  <el-dropdown-item @click="changeRole('DRIVER')">切换为司机</el-dropdown-item>
-                  <el-dropdown-item @click="changeRole('ADMIN')">切换为管理员</el-dropdown-item>
-                  <el-dropdown-item divided @click="resetDemo">重置演示数据</el-dropdown-item>
-                </template>
-                <el-dropdown-item @click="logout">退出登录</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
-          <input ref="avatarInput" class="file-input-hidden" type="file" accept="image/*" @change="changeAvatar" />
+          <div class="live-pill"><i></i>{{ liveStatusText }}</div>
         </div>
       </header>
 
@@ -331,8 +329,8 @@ onUnmounted(() => window.removeEventListener('smart-logistics:auth-expired', han
 
     <el-drawer v-model="notificationDrawer" title="实时通知" size="380px">
       <div class="notification-toolbar">
-        <el-button size="small" text @click="store.markNotificationsRead()">全部已读</el-button>
-        <el-button size="small" text type="danger" @click="clearReadNotifications">清理已读</el-button>
+        <el-button size="small" text @click="store.markNotificationsRead()">鍏ㄩ儴宸茶</el-button>
+        <el-button size="small" text type="danger" @click="clearReadNotifications">娓呯悊宸茶</el-button>
       </div>
       <div class="notification-list">
         <article

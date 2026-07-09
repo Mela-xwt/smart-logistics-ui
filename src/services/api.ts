@@ -1,4 +1,5 @@
 import { apiClient } from './http'
+import { serviceConfig } from './config'
 import { tokenManager } from './token'
 import type {
   ActiveVehicleTask,
@@ -18,6 +19,7 @@ import type {
   AmapRegeoRequest,
   AssistantChatRequest,
   AssistantChatResponse,
+  AssistantSource,
   AssistantMessage,
   CargoDeviceEvent,
   CargoDto,
@@ -73,9 +75,122 @@ import type {
 
 const encode = encodeURIComponent
 
+export interface AssistantStreamMeta {
+  sessionId?: string
+  sources?: AssistantSource[]
+  context?: Record<string, unknown>
+  answeredAt?: string
+}
+
+export interface AssistantChatStreamOptions {
+  onToken?: (token: string) => void
+  onMeta?: (meta: AssistantStreamMeta) => void
+  signal?: AbortSignal
+}
+
+function apiUrl(path: string) {
+  const base = serviceConfig.apiBaseUrl.replace(/\/$/, '')
+  return `${base}${path}`
+}
+
+function parseSseLineValue(line: string, prefix: string) {
+  let value = line.slice(prefix.length)
+  if (value.startsWith(' ')) value = value.slice(1)
+  return value
+}
+
+function dispatchSseBlock(block: string, handlers: AssistantChatStreamOptions) {
+  let event = 'message'
+  const dataLines: string[] = []
+
+  block.split(/\r?\n/).forEach((line) => {
+    if (line.startsWith('event:')) event = parseSseLineValue(line, 'event:')
+    if (line.startsWith('data:')) dataLines.push(parseSseLineValue(line, 'data:'))
+  })
+
+  if (!dataLines.length) return
+  const data = dataLines.join('\n')
+
+  if (event === 'token') {
+    handlers.onToken?.(parseSseText(data, 'text'))
+    return
+  }
+
+  if (event === 'meta') {
+    handlers.onMeta?.(JSON.parse(data) as AssistantStreamMeta)
+    return
+  }
+
+  if (event === 'error') {
+    throw new Error(parseSseText(data, 'message'))
+  }
+}
+
+function parseSseText(data: string, key: 'text' | 'message') {
+  try {
+    const payload = JSON.parse(data) as Record<string, unknown>
+    const value = payload[key]
+    return typeof value === 'string' ? value : data
+  } catch {
+    return data
+  }
+}
+
+async function chatStream(payload: AssistantChatRequest, handlers: AssistantChatStreamOptions = {}) {
+  if (!handlers.signal && tokenManager.isExpiring(serviceConfig.tokenRefreshLeewaySeconds)) {
+    await apiClient.refreshAccessToken()
+  }
+
+  const headers: Record<string, string> = {
+    Accept: 'text/event-stream',
+    'Content-Type': 'application/json',
+    'X-Client': 'smart-logistics-web',
+  }
+  const token = tokenManager.getAccessToken()
+  if (token && token !== 'demo-token') headers.Authorization = `Bearer ${token}`
+
+  const response = await fetch(apiUrl('/assistant/chat/stream'), {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+    signal: handlers.signal,
+  })
+
+  if (!response.ok) {
+    throw new Error(`智能问答流式请求失败：HTTP ${response.status}`)
+  }
+  if (!response.body) {
+    throw new Error('当前浏览器不支持流式读取响应')
+  }
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder('utf-8')
+  let buffer = ''
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+
+    buffer += decoder.decode(value, { stream: true })
+    const blocks = buffer.split(/\r?\n\r?\n/)
+    buffer = blocks.pop() || ''
+    blocks.forEach((block) => dispatchSseBlock(block, handlers))
+  }
+
+  buffer += decoder.decode()
+  if (buffer.trim()) dispatchSseBlock(buffer, handlers)
+}
+
 export const authApi = {
   async login(payload: LoginRequest): Promise<LoginResponse> {
     const result = await apiClient.post<LoginResponse, LoginRequest>('/auth/login', payload, { skipAuth: true, skipTokenRefresh: true })
+    tokenManager.save(result, result.user)
+    return result
+  },
+  async faceLogin(image: Blob): Promise<LoginResponse> {
+    const formData = new FormData()
+    formData.append('face', image, 'face-login.jpg')
+    const result = await apiClient.upload<LoginResponse>('/auth/face-login', formData, { skipAuth: true, skipTokenRefresh: true })
     tokenManager.save(result, result.user)
     return result
   },
@@ -191,6 +306,7 @@ export const deviceApi = {
 
 export const assistantApi = {
   chat: (payload: AssistantChatRequest) => apiClient.post<AssistantChatResponse, AssistantChatRequest>('/assistant/chat', payload),
+  chatStream,
   suggestions: (cargoId?: string) => apiClient.get<string[]>('/assistant/suggestions', { params: cargoId ? { cargoId } : undefined }),
   messages: (sessionId: string) => apiClient.get<AssistantMessage[]>(`/assistant/sessions/${encode(sessionId)}/messages`),
 }

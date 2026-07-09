@@ -14,6 +14,7 @@ const refreshedAt = ref('刚刚')
 const statusLabel = { IN_TRANSIT: '行驶中', IDLE: '待命', OFFLINE: '离线' }
 const dayFormatter = new Intl.DateTimeFormat('zh-CN', { weekday: 'short' })
 const dateKeyFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' })
+
 const trendData = computed(() => {
   const now = new Date()
   const days = Array.from({ length: 7 }, (_, index) => {
@@ -34,12 +35,14 @@ const trendData = computed(() => {
   })
   return days
 })
+
 const maxTrend = computed(() => Math.max(1, ...trendData.value.map((item) => item.value)))
 const utilizationRate = computed(() => vehicles.value.length ? Math.round(transitCount.value / vehicles.value.length * 100) : 0)
 const onlineRate = computed(() => vehicles.value.length ? Math.round(onlineCount.value / vehicles.value.length * 100) : 0)
 const criticalPendingCount = computed(() => alerts.value.filter((item) => item.status === 'PENDING' && item.severity === 'CRITICAL').length)
 const completedCargoCount = computed(() => cargo.value.filter((item) => item.status === 'DELIVERED').length)
 const inProgressCargoCount = computed(() => cargo.value.filter((item) => item.status === 'LOADED' || item.status === 'IN_TRANSIT').length)
+
 const chartPoints = computed(() => trendData.value.map((item, index) => {
   const x = 42 + index * 96
   const y = 178 - (item.value / maxTrend.value) * 132
@@ -60,7 +63,7 @@ const donutBackground = computed(() => {
   const routeEnd = alertSummary.value.route / total * 100
   const offlineEnd = routeEnd + alertSummary.value.offline / total * 100
   const stopEnd = offlineEnd + alertSummary.value.stop / total * 100
-  return `radial-gradient(circle, white 52%, transparent 53%), conic-gradient(#e84a60 0 ${routeEnd}%, #a4afba ${routeEnd}% ${offlineEnd}%, #f2b72e ${offlineEnd}% ${stopEnd}%, #3876ea ${stopEnd}% 100%)`
+  return `radial-gradient(circle, #061713 52%, transparent 53%), conic-gradient(#ff5f6f 0 ${routeEnd}%, #5f7280 ${routeEnd}% ${offlineEnd}%, #f7c948 ${offlineEnd}% ${stopEnd}%, #31e6a3 ${stopEnd}% 100%)`
 })
 
 async function refresh() {
@@ -80,8 +83,8 @@ function selectVehicle(_vehicle: Vehicle) {
 </script>
 
 <template>
-  <div class="view-stack">
-    <section class="hero-banner">
+  <div class="view-stack overview-tech">
+    <section class="hero-banner overview-hero">
       <div>
         <span class="section-kicker">实时运营态势</span>
         <h2>下午好，调度中心</h2>
@@ -94,34 +97,22 @@ function selectVehicle(_vehicle: Vehicle) {
       </div>
     </section>
 
-    <section class="metric-grid logistics-train storybook-train" aria-label="运营核心指标">
-      <article class="metric-card train-card story-engine blue">
-        <span class="train-smoke"></span>
-        <span class="engine-nose"></span>
+    <section class="metric-grid core-kpis" aria-label="运营核心指标">
+      <article class="metric-card core-kpi blue">
         <div class="metric-icon"><el-icon><Van /></el-icon></div>
         <div><span>车辆总数</span><strong>{{ vehicles.length }}</strong><small>当前接入车辆</small></div>
-        <span class="train-wheels"><i></i><i></i><i></i></span>
       </article>
-      <article class="metric-card train-card story-wagon green">
-        <span class="wagon-roof"></span>
-        <span class="wagon-cargo"></span>
+      <article class="metric-card core-kpi green">
         <div class="metric-icon"><el-icon><Position /></el-icon></div>
         <div><span>在途车辆</span><strong>{{ transitCount }}</strong><small>运力利用率 {{ utilizationRate }}%</small></div>
-        <span class="train-wheels"><i></i><i></i></span>
       </article>
-      <article class="metric-card train-card story-wagon cyan">
-        <span class="wagon-roof"></span>
-        <span class="wagon-cargo"></span>
+      <article class="metric-card core-kpi cyan">
         <div class="metric-icon"><el-icon><Connection /></el-icon></div>
         <div><span>在线设备</span><strong>{{ onlineCount }}</strong><small>在线率 {{ onlineRate }}%</small></div>
-        <span class="train-wheels"><i></i><i></i></span>
       </article>
-      <article class="metric-card train-card story-wagon orange" @click="emit('navigate', 'alerts')">
-        <span class="wagon-roof"></span>
-        <span class="wagon-cargo"></span>
+      <article class="metric-card core-kpi orange" @click="emit('navigate', 'alerts')">
         <div class="metric-icon"><el-icon><Warning /></el-icon></div>
         <div><span>待处理告警</span><strong>{{ pendingAlertCount }}</strong><small>{{ criticalPendingCount }} 项严重告警</small></div>
-        <span class="train-wheels"><i></i><i></i></span>
       </article>
     </section>
 
@@ -160,12 +151,12 @@ function selectVehicle(_vehicle: Vehicle) {
           <svg viewBox="0 0 660 220" preserveAspectRatio="none" aria-hidden="true">
             <defs>
               <linearGradient id="trendFill" x1="0" x2="0" y1="0" y2="1">
-                <stop offset="0%" stop-color="#2f6bea" stop-opacity=".28" />
-                <stop offset="100%" stop-color="#2f6bea" stop-opacity=".03" />
+                <stop offset="0%" stop-color="#28f2a0" stop-opacity=".28" />
+                <stop offset="100%" stop-color="#28f2a0" stop-opacity=".02" />
               </linearGradient>
               <linearGradient id="trendBarFill" x1="0" x2="0" y1="0" y2="1">
-                <stop offset="0%" stop-color="#16a394" stop-opacity=".62" />
-                <stop offset="100%" stop-color="#2f6bea" stop-opacity=".18" />
+                <stop offset="0%" stop-color="#49ffc1" stop-opacity=".68" />
+                <stop offset="100%" stop-color="#0b8f6e" stop-opacity=".18" />
               </linearGradient>
             </defs>
             <line v-for="y in [46, 82, 118, 154, 190]" :key="y" x1="42" x2="618" :y1="y" :y2="y" class="chart-grid" />
@@ -189,8 +180,12 @@ function selectVehicle(_vehicle: Vehicle) {
           <div class="line-labels"><span v-for="item in trendData" :key="item.day">{{ item.day }}</span></div>
         </div>
       </article>
+
       <article class="panel alert-summary">
-        <div class="panel-head"><div><span class="section-kicker">ALERT OVERVIEW</span><h3>告警概览</h3></div><button class="text-button" @click="emit('navigate', 'alerts')">全部告警</button></div>
+        <div class="panel-head">
+          <div><span class="section-kicker">ALERT OVERVIEW</span><h3>告警概览</h3></div>
+          <button class="text-button" @click="emit('navigate', 'alerts')">全部告警</button>
+        </div>
         <div class="donut-row">
           <div class="donut" :style="{ background: donutBackground }"><strong>{{ alertTotal }}</strong><span>告警总数</span></div>
           <div class="legend-list">
@@ -202,6 +197,7 @@ function selectVehicle(_vehicle: Vehicle) {
         </div>
       </article>
     </section>
+
     <section class="metric-grid compact-kpis" aria-label="运输准确指标">
       <article class="metric-card"><div><span>运输中货物</span><strong>{{ inProgressCargoCount }}</strong><small>来自真实货物列表</small></div></article>
       <article class="metric-card"><div><span>已完成货物</span><strong>{{ completedCargoCount }}</strong><small>状态 DELIVERED</small></div></article>

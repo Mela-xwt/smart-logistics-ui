@@ -32,9 +32,11 @@ declare module 'vue' {
     ElRate: typeof import('element-plus/es')['ElRate']
     ElSelect: typeof import('element-plus/es')['ElSelect']
     LeafletFleetMap: typeof import('./components/LeafletFleetMap.vue')['default']
+    LoginPortal: typeof import('./components/LoginPortal.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     SmartMap: typeof import('./components/SmartMap.vue')['default']
+    SpatialAtmosphere: typeof import('./components/SpatialAtmosphere.vue')['default']
   }
   export interface GlobalDirectives {
     vLoading: typeof import('element-plus/es')['ElLoadingDirective']

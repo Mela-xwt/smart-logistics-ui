@@ -6,6 +6,12 @@ import { useLogisticsStore } from '@/stores/logistics'
 import type { AlertItem, AlertSeverity, AlertStatus } from '@/types'
 import { alertApi } from '@/services/api'
 
+const logisticsCarouselImages = [
+  new URL('../assets/logistics-carousel-1.jpg', import.meta.url).href,
+  new URL('../assets/logistics-carousel-2.jpg', import.meta.url).href,
+  new URL('../assets/logistics-carousel-3.jpg', import.meta.url).href,
+]
+
 const store = useLogisticsStore()
 const { alerts } = storeToRefs(store)
 const selected = ref<AlertItem | null>(alerts.value[0] || null)
@@ -123,6 +129,9 @@ onMounted(async () => {
 <template>
   <div class="view-stack">
     <section class="metric-grid alert-metrics alert-conveyor-scene">
+      <div class="visual-carousel" aria-hidden="true">
+        <img v-for="(image, index) in logisticsCarouselImages" :key="image" :src="image" alt="" :style="{ '--slide-index': index }" />
+      </div>
       <span class="alert-scene-machine" aria-hidden="true"><i></i></span>
       <span class="alert-scene-worker" aria-hidden="true">
         <i class="worker-head"></i><i class="worker-body"></i>

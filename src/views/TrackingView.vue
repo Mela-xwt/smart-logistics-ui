@@ -47,7 +47,7 @@ const driverAvatarTone = computed(() => {
 let fallbackTimer: number | undefined
 const statusText = { CREATED: '待装货', LOADED: '已装货', IN_TRANSIT: '运输中', DELIVERED: '已送达', CANCELLED: '已取消' }
 const refreshedAt = ref('12 秒前')
-const trackingHeroImage = 'https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?auto=format&fit=crop&w=1200&q=88'
+const trackingHeroImage = new URL('../assets/login-map-hd.png', import.meta.url).href
 const delayPrediction = ref<DelayPrediction | null>(null)
 const riskScore = ref<RiskScore | null>(null)
 const exceptionSummary = ref<ExceptionSummary | null>(null)

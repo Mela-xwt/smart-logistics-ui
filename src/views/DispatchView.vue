@@ -196,7 +196,6 @@ async function uploadVehicleImage(event: Event) {
     <section class="panel map-panel dispatch-map">
       <div class="panel-head">
         <div><span class="section-kicker">REAL-TIME FLEET</span><h3>车辆实时态势</h3></div>
-        <span class="live-text"><i></i>高德地图控件</span>
       </div>
       <SmartMap :vehicles="vehicles" :selected-plate="selected?.plate" :route-points="dispatchRoutePoints" height="580px" tooltip-style="compact" @select="selectVehicle" />
     </section>
